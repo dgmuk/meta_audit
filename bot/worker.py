@@ -14,6 +14,11 @@ from .service import settings, allowed, link, slot, pause, event, stop_event
 def telegram_bot():
     return Bot(config.BOT_TOKEN,session=AiohttpSession(timeout=10 if config.SERVERLESS_MODE else 60))
 
+def campaign_enabled(cfg,key):
+    if config.SEND_MODE=='test' and config.TEST_WELCOME_ONLY:
+        return key=='1'
+    return cfg['enabled']
+
 def snapshot(db, job, lead, cfg):
     if job.snapshot: return job.snapshot
     step = cfg['messages'][job.message_key]
@@ -69,7 +74,7 @@ async def tick(bot, only_lead_id=None):
             job.due_at = now()+timedelta(minutes=1); return False
         if campaign:
             if not allowed(lead): job.state='skipped'; job.error='stopped'; return True
-            if not cfg['enabled']:
+            if not campaign_enabled(cfg,job.message_key):
                 job.due_at=now()+timedelta(minutes=1); return False
             if not cfg['messages'][job.message_key]['enabled']:
                 job.state='skipped'; job.error='step_disabled'; return True
@@ -95,7 +100,7 @@ async def tick(bot, only_lead_id=None):
         job=db.scalar(select(Job).where(Job.id==job_id).with_for_update().execution_options(populate_existing=True))
         if not job or job.state!='sending': return True
         current=settings(db)
-        if not config.can_send(dest) or (config.SEND_MODE=='live' and not current['test_accounts_verified']) or (campaign and not current['enabled']):
+        if not config.can_send(dest) or (config.SEND_MODE=='live' and not current['test_accounts_verified']) or (campaign and not campaign_enabled(current,job.message_key)):
             job.state='pending';job.due_at=now()+timedelta(minutes=1);return False
         if campaign and not allowed(lead): job.state='skipped'; return True
         if job.message_key=='reply' and (lead.stopped or lead.blocked): job.state='skipped'; return True

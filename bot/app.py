@@ -70,7 +70,7 @@ async def guard(request,call_next):
     # Chrome sends Origin: null for HTML form POSTs under no-referrer.
     # Preserve same-origin form authentication; never disclose a token-bearing
     # legacy /go URL as a referrer, including for redirects to our own domain.
-    response.headers['Referrer-Policy']='no-referrer' if request.url.path.startswith('/go/') else 'same-origin'
+    response.headers['Referrer-Policy']='no-referrer' if request.url.path.startswith('/go/') and request.url.path!='/go/' else 'same-origin'
     response.headers['X-Content-Type-Options']='nosniff'
     response.headers['X-Frame-Options']='DENY'
     return response
@@ -301,7 +301,7 @@ def analytics_page(request:Request,source:str='',since:str='',until:str=''):
         try:data=report(db,source,since,until)
         except ValueError:raise HTTPException(422,'Проверь даты периода')
         cfg=settings(db)
-        return templates.TemplateResponse(request=request,name='analytics.html',context={'data':data,'source':source,'since':since,'until':until,'csrf':auth.csrf,'mode':config.SEND_MODE,'entry_url':config.BASE_URL+'/b/ig_bio','messages':cfg['messages']})
+        return templates.TemplateResponse(request=request,name='analytics.html',context={'data':data,'source':source,'since':since,'until':until,'csrf':auth.csrf,'mode':config.SEND_MODE,'welcome_only':config.TEST_WELCOME_ONLY,'entry_url':config.BASE_URL+'/b/ig_bio','messages':cfg['messages']})
 
 @app.get('/crm/leads',response_class=HTMLResponse)
 def crm(request:Request,q:str='',source:str='',status:str='',completed:str='',contact:str='',since:str='',until:str='',metric:str='',step:str=''):

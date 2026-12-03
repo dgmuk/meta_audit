@@ -20,6 +20,7 @@ TEST_CHAT_IDS = {int(x) for x in os.getenv('TEST_CHAT_IDS', '').split(',') if x.
 QUEUE_CHECK_SECRET = os.getenv('QUEUE_CHECK_SECRET', '')
 SERVERLESS_MODE = os.getenv('SERVERLESS_MODE', 'false').lower() == 'true'
 SCHEDULE_SECRET = os.getenv('CRON_SECRET', '')
+TEST_WELCOME_ONLY = os.getenv('TEST_WELCOME_ONLY', 'false').lower() == 'true'
 SECURE = BASE_URL.startswith('https://')
 STATUSES = ['новый', 'переписка началась', 'рекомендация дана', 'предложение сделано', 'клиент', 'не актуально']
 STOP_STATUSES = {'переписка началась', 'клиент', 'не актуально'}
