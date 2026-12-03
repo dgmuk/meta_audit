@@ -14,6 +14,13 @@
       "requestMethod": "POST",
       "timezone": "Europe/Moscow",
       "jitter": 15
+    },
+    "metasystem-backup": {
+      "schedule": "17 3 * * *",
+      "path": "/internal/maintenance",
+      "requestMethod": "POST",
+      "timezone": "Europe/Moscow",
+      "jitter": 15
     }
   }
 }

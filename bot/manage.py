@@ -10,6 +10,9 @@ from . import config
 from .db import Session, Lead, Job, Event, AuditReport, Enrollment, WebSession, Link, Conversation, Note, Deletion, AdminSession, RateLimit, now
 
 def record_deletion(lead_id):
+    from .safety import configured,journal
+    if configured():return journal(lead_id)
+    if config.SERVERLESS_MODE:raise RuntimeError('Independent deletion journal is not configured')
     path=os.getenv('DELETION_JOURNAL',str(config.ROOT/'bot/deletions.log'))
     with open(path,'a',encoding='utf-8') as journal:
         journal.write(lead_id+'\n'); journal.flush(); os.fsync(journal.fileno())
@@ -32,6 +35,12 @@ def main():
         if len(password)<14: raise SystemExit('Используй минимум 14 символов')
         print(PasswordHasher().hash(password))
     elif command=='telegram-setup': asyncio.run(telegram_setup())
+    elif command=='backup':
+        from .safety import create_backup
+        create_backup();print('Encrypted backup created.')
+    elif command=='verify-backup':
+        from .safety import verify_restore
+        result=verify_restore();print('Isolated restore verified:',result['verified'])
     elif command=='export-deletions':
         path=os.getenv('DELETION_JOURNAL',str(config.ROOT/'bot/deletions.log'))
         journal=set(open(path,encoding='utf-8').read().splitlines()) if os.path.exists(path) else set()
@@ -55,6 +64,10 @@ def main():
             from .service import settings
             from .db import Setting
             cfg=dict(settings(db));cfg['enabled']=False;cfg['test_accounts_verified']=False;db.get(Setting,'campaign').value=cfg
+            row=db.get(Setting,'runtime')
+            if row:row.value={'live_enabled':False}
+            row=db.get(Setting,'launch_review')
+            if row:row.value={}
     elif command=='cleanup':
         with Session.begin() as db:
             for cls in (WebSession,Link,AdminSession,RateLimit): db.execute(delete(cls).where(cls.expires_at<now()))

@@ -39,6 +39,8 @@ class WebSession(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     lead_id: Mapped[str] = mapped_column(ForeignKey('leads.id', ondelete='CASCADE'))
     expires_at: Mapped[datetime] = mapped_column(DateTime)
+    is_test: Mapped[bool] = mapped_column(Boolean,default=False)
+    verified_user_id: Mapped[int | None] = mapped_column(BigInteger)
 
 class Link(Base):
     __tablename__ = 'links'
@@ -70,6 +72,8 @@ class AuditReport(Base):
     contact: Mapped[str] = mapped_column(String(64), default='')
     consent_version: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    is_test: Mapped[bool] = mapped_column(Boolean,default=False)
+    verified_user_id: Mapped[int | None] = mapped_column(BigInteger,index=True)
 
 class Enrollment(Base):
     __tablename__ = 'campaign_enrollments'

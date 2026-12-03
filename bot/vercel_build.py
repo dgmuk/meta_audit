@@ -10,5 +10,7 @@ def main():
     if result.returncode:
         raise SystemExit('Database migration failed. Check DATABASE_URL and TLS; credentials were not logged.')
     print('Database migrations applied. Outbound send mode remains controlled by environment.')
+    from .safety import initialize
+    initialize()
 
 if __name__=='__main__': main()

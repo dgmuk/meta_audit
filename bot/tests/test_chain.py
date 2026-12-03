@@ -23,6 +23,7 @@ def database(monkeypatch):
     monkeypatch.setattr(config,'WEBHOOK_SECRET','test-secret')
     monkeypatch.setattr(config,'can_send',lambda chat: bool(chat))
     monkeypatch.setattr(config,'ADMIN_CHAT_ID',99)
+    monkeypatch.setattr(config,'TEST_CHAT_IDS',{42,99})
     with Session.begin() as db:
         cfg=dict(settings(db));cfg['enabled']=True;cfg['privacy_url']='https://example.com/privacy'; db.get(Setting,'campaign').value=cfg
     yield

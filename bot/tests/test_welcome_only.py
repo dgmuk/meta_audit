@@ -9,7 +9,8 @@ def test_welcome_only_never_enables_other_steps(monkeypatch):
 
 def test_welcome_only_does_not_override_live_campaign_switch(monkeypatch):
     monkeypatch.setattr(config,'SEND_MODE','live');monkeypatch.setattr(config,'TEST_WELCOME_ONLY',True)
-    assert not campaign_enabled({'enabled':False},'1')
+    assert campaign_enabled({'enabled':False},'1')  # Materials remain available without reminders.
+    assert not campaign_enabled({'enabled':False},'2')
 
 def test_test_mode_never_sends_outside_pinned_allowlist(monkeypatch):
     monkeypatch.setattr(config,'SEND_MODE','test')
@@ -25,6 +26,7 @@ def test_paused_reminders_do_not_block_stop_resume_acknowledgements(monkeypatch)
     Base.metadata.drop_all(engine);Base.metadata.create_all(engine)
     monkeypatch.setattr(config,'SEND_MODE','test')
     monkeypatch.setattr(config,'TEST_WELCOME_ONLY',True)
+    monkeypatch.setattr(config,'TEST_CHAT_IDS',{42})
     monkeypatch.setattr(config,'can_send',lambda chat:bool(chat))
     start();bot=FakeBot();run(bot)
     with Session.begin() as db:handle_update(db,update('/stop',2))

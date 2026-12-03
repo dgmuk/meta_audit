@@ -32,6 +32,7 @@ const oldShow=showResult;showResult=function(){const valid=oldShow();if(!valid)r
 if(consent.checked){if(contact.value&&!/^@[A-Za-z][A-Za-z0-9_]{4,31}$/.test(contact.value)){state.textContent='Контакт не передан: укажи @username или оставь поле пустым.';return valid}
 const a=answers();const same=submission&&JSON.stringify(submission.answers)===JSON.stringify(a)&&submission.contact===contact.value;
 if(!same)submission={answers:a,submission_id:crypto.randomUUID(),consent:true,contact:contact.value};transfer(submission)}return valid};
+const oldReset=resetAudit;resetAudit=function(){const confirmed=resetArmed;oldReset();if(confirmed){sequence++;submission=null;consent.checked=false;contact.value='';retry.hidden=true;state.textContent='';document.getElementById('message').value='';try{localStorage.removeItem('ms_last_message')}catch{}}};
 const oldStart=startAudit;startAudit=function(){oldStart();event('audit_started')};
 document.querySelectorAll('[data-telegram-result],#telegram-browser-link').forEach(a=>a.addEventListener('click',()=>event('dm_clicked')));
 document.querySelectorAll('a').forEach(a=>{if(a.href===cfg.channel)a.addEventListener('click',()=>event('channel_clicked'))});

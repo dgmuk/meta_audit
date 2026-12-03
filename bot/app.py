@@ -73,10 +73,15 @@ async def guard(request,call_next):
     response.headers['Referrer-Policy']='no-referrer' if request.url.path.startswith('/go/') and request.url.path!='/go/' else 'same-origin'
     response.headers['X-Content-Type-Options']='nosniff'
     response.headers['X-Frame-Options']='DENY'
+    if request.url.path=='/result':
+        del response.headers['X-Frame-Options']
+        response.headers['Content-Security-Policy']="frame-ancestors 'self' https://web.telegram.org https://*.telegram.org"
     return response
 
 @app.get('/health')
-def health(): return {'status':'ok','send_mode':config.SEND_MODE}
+def health():
+    from .runtime import mode
+    with Session() as db:return {'status':'ok','send_mode':mode(db)}
 
 @app.post('/internal/queue-check')
 async def queue_check(request:Request):
@@ -136,9 +141,9 @@ async def scheduled_queue(request:Request):
             count+=1
     return {'checked':True,'processed':count}
 
-def new_web_session(db,lead,response):
+def new_web_session(db,lead,response,is_test=False,verified_user_id=None):
     token=secrets.token_urlsafe(32)
-    db.add(WebSession(id=digest(token),lead_id=lead.id,expires_at=now()+timedelta(hours=6)))
+    db.add(WebSession(id=digest(token),lead_id=lead.id,expires_at=now()+timedelta(hours=6),is_test=is_test,verified_user_id=verified_user_id))
     response.set_cookie('ms_web',token,max_age=21600,httponly=True,secure=config.SECURE,samesite='lax',path='/')
 
 @app.get('/go/',response_class=HTMLResponse)
@@ -167,16 +172,17 @@ def go(token:str,request:Request):
         cfg=settings(db); target=row.target
         if target not in ('lesson','audit','dm','result','channel','resource'): raise HTTPException(404)
         attribution={'message_key':row.message_key or 'menu','target':target}
-        if target in ('lesson','audit'): event(db,lead,target+'_clicked',attribution)
+        prefix='test_' if (row.message_key or '').startswith('test:') else ''
+        if target in ('lesson','audit'): event(db,lead,prefix+target+'_clicked',attribution)
         if target in ('dm','result'):
-            event(db,lead,'dm_clicked',attribution)
+            event(db,lead,prefix+'dm_clicked',attribution)
             response=RedirectResponse('/result' if target=='result' else cfg['trainer_url'],status_code=303)
         elif target in ('channel','resource'):
-            event(db,lead,'channel_clicked',attribution); response=RedirectResponse(cfg['resource_post_url'] if target=='resource' else cfg['channel_url'],status_code=303)
+            event(db,lead,prefix+'channel_clicked',attribution); response=RedirectResponse(cfg['resource_post_url'] if target=='resource' else cfg['channel_url'],status_code=303)
         else:
             event(db,lead,'link_attribution_unverified'); response=RedirectResponse('/audit/' if target=='audit' else '/',status_code=303)
         if target not in ('result','dm'):
-            new_web_session(db,lead,response)
+            new_web_session(db,lead,response,is_test=bool(prefix))
         return response
 
 @app.get('/b/{tag}')
@@ -199,7 +205,8 @@ async def events(request:Request):
     if set(data)!={'kind'} or data['kind'] not in EVENTS: raise HTTPException(422,'Неизвестное событие')
     with Session.begin() as db:
         lead=website_lead(db,request); rate(db,'events:'+lead.id,60)
-        event(db,lead,data['kind'])
+        session=db.get(WebSession,digest(request.cookies['ms_web']))
+        event(db,lead,('test_' if session.is_test else '')+data['kind'])
     return {'ok':True}
 
 @app.post('/api/audits')
@@ -221,13 +228,16 @@ async def audits(request:Request):
             return {'code':previous.code,'message':previous.message}
         cfg=settings(db)
         if not cfg['privacy_url']: raise HTTPException(503,'Передача тренеру ещё не настроена. Результат доступен локально.')
+        session=db.get(WebSession,digest(request.cookies['ms_web']))
         code=secrets.token_hex(4).upper()
         report=AuditReport(lead_id=lead.id,submission_id=submission,session_hash=digest(request.cookies['ms_web']),code=code,answers=data['answers'],result=computed['result'],model_version=computed['version'],message=computed['message']+'\n\nКод отчёта: '+code,contact=contact,consent_version=cfg['consent_version'])
-        db.add(report); event(db,lead,'result_transferred')
+        report.is_test=session.is_test
+        report.verified_user_id=session.verified_user_id
+        db.add(report); event(db,lead,('test_' if session.is_test else '')+'result_transferred')
         if config.ADMIN_CHAT_ID:
             from .audit_model import SCHEMA
             goal=next(x[1] for x in SCHEMA['questions'][0]['options'] if x[0]==data['answers']['goal'])
-            enqueue(db,lead,'notify',{'text':f'{lead.name}\nИсточник: {lead.source}\nКод: {code}\nЦель: {goal}', 'buttons':[['Карточка CRM',config.BASE_URL+'/crm/leads/'+lead.id]],'image':''})
+            enqueue(db,lead,'notify',{'text':('ТЕСТОВЫЙ ОТЧЁТ\n' if session.is_test else '')+f'{lead.name}\nИсточник: {lead.source}\nКод: {code}\nЦель: {goal}', 'buttons':[['Карточка CRM',config.BASE_URL+'/crm/leads/'+lead.id]],'image':''})
         response={'code':code,'message':report.message}
         lead_id=lead.id
     from .worker import dispatch_immediate
@@ -244,6 +254,72 @@ def result_page(request:Request):
 
 @app.get('/integration.js')
 def integration(): return FileResponse(config.ROOT/'bot/static/integration.js',media_type='application/javascript')
+
+@app.get('/privacy',response_class=HTMLResponse)
+def privacy(request:Request):
+    with Session.begin() as db:return templates.TemplateResponse(request=request,name='privacy.html',context={'trainer':settings(db)['trainer_url']})
+
+@app.post('/api/report-for-telegram')
+async def telegram_report(request:Request):
+    origin(request)
+    from .telegram_auth import user_from_init_data
+    try:
+        data=await request.json()
+        if not isinstance(data,dict):raise ValueError()
+        user_id=user_from_init_data(data.get('init_data'),config.BOT_TOKEN)
+    except (ValueError,TypeError,KeyError):raise HTTPException(403,'Открой результат из Telegram заново')
+    with Session.begin() as db:
+        rate(db,'telegram-report:'+str(user_id),10)
+        report=db.scalar(select(AuditReport).where(AuditReport.verified_user_id==user_id,AuditReport.is_test.is_(data.get('test') is True)).order_by(AuditReport.created_at.desc()).limit(1))
+        if not report:raise HTTPException(404,'Нет переданного результата')
+        lead=db.scalar(select(Lead).where(Lead.id==report.lead_id).with_for_update())
+        from urllib.parse import parse_qs
+        native_session=bool(parse_qs(data['init_data']).get('query_id'))
+        event(db,lead,('test_' if report.is_test else '')+'result_opened',{'message_key':'4','identity':'telegram_verified','telegram_session':native_session})
+        response=JSONResponse({'message':report.message,'code':report.code,'is_test':report.is_test})
+        new_web_session(db,lead,response,is_test=report.is_test,verified_user_id=user_id)
+        return response
+
+@app.post('/api/verify-telegram-session')
+async def verify_telegram_session(request:Request):
+    origin(request)
+    from .telegram_auth import user_from_init_data
+    try:
+        data=await request.json()
+        if not isinstance(data,dict):raise ValueError()
+        user_id=user_from_init_data(data.get('init_data'),config.BOT_TOKEN)
+    except (ValueError,TypeError,KeyError):raise HTTPException(403)
+    with Session.begin() as db:
+        lead=website_lead(db,request);rate(db,'verify-session:'+lead.id,10)
+        if lead.telegram_user_id and lead.telegram_user_id!=user_id:raise HTTPException(403,'Пересланная ссылка не подтверждает личность')
+        session=db.get(WebSession,digest(request.cookies['ms_web']));session.verified_user_id=user_id
+    return {'verified':True}
+
+@app.post('/api/telegram-event')
+async def telegram_event(request:Request):
+    origin(request)
+    from .telegram_auth import user_from_init_data
+    try:
+        data=await request.json()
+        if not isinstance(data,dict) or data.get('kind')!='dm_clicked':raise ValueError()
+        user_id=user_from_init_data(data.get('init_data'),config.BOT_TOKEN)
+    except (ValueError,TypeError,KeyError):raise HTTPException(403)
+    with Session.begin() as db:
+        rate(db,'telegram-events:'+str(user_id),20)
+        lead=db.scalar(select(Lead).where(Lead.telegram_user_id==user_id).with_for_update())
+        if not lead:raise HTTPException(404)
+        event(db,lead,('test_' if data.get('test') is True else '')+'dm_clicked',{'message_key':'4','identity':'telegram_verified'})
+    return {'ok':True}
+
+@app.post('/internal/maintenance')
+def maintenance(request:Request):
+    if not config.SCHEDULE_SECRET or not hmac.compare_digest(request.headers.get('authorization',''),'Bearer '+config.SCHEDULE_SECRET):raise HTTPException(403)
+    from .safety import create_backup
+    create_backup()
+    from .manage import main
+    with Session.begin() as db:
+        for cls in (WebSession,Link,AdminSession,RateLimit):db.execute(delete(cls).where(cls.expires_at<now()))
+    return {'backup_created':True}
 
 @app.get('/crm/style.css')
 def style():
@@ -301,7 +377,8 @@ def analytics_page(request:Request,source:str='',since:str='',until:str=''):
         try:data=report(db,source,since,until)
         except ValueError:raise HTTPException(422,'Проверь даты периода')
         cfg=settings(db)
-        return templates.TemplateResponse(request=request,name='analytics.html',context={'data':data,'source':source,'since':since,'until':until,'csrf':auth.csrf,'mode':config.SEND_MODE,'welcome_only':config.TEST_WELCOME_ONLY,'entry_url':config.BASE_URL+'/b/ig_bio','messages':cfg['messages']})
+        from .runtime import mode
+        return templates.TemplateResponse(request=request,name='analytics.html',context={'data':data,'source':source,'since':since,'until':until,'csrf':auth.csrf,'mode':mode(db),'welcome_only':config.TEST_WELCOME_ONLY,'entry_url':config.BASE_URL+'/b/ig_bio','messages':cfg['messages']})
 
 @app.get('/crm/leads',response_class=HTMLResponse)
 def crm(request:Request,q:str='',source:str='',status:str='',completed:str='',contact:str='',since:str='',until:str='',metric:str='',step:str=''):
@@ -361,6 +438,12 @@ async def edit_card(lead_id:str,request:Request):
             lead.status=status; event(db,lead,'admin_status:'+status)
             if status in config.STOP_STATUSES: pause(db,lead,'status')
         elif action=='pause': pause(db,lead,'admin'); event(db,lead,'admin_pause')
+        elif action=='resume-chain':
+            if lead.stopped or lead.blocked or lead.status in config.STOP_STATUSES:raise HTTPException(409,'Сначала проверь согласие на сообщения, блокировку и статус карточки')
+            lead.pause_reason=None
+            from sqlalchemy import update
+            db.execute(update(Job).where(Job.lead_id==lead.id,Job.message_key.in_(['1','2','3','4']),Job.state=='skipped',Job.error.in_(['admin','status','blocked','dm_clicked','user_message','stopped'])).values(state='pending',due_at=now(),error=None))
+            event(db,lead,'admin_resume')
         elif action=='note':
             text=str(form.get('text','')).strip()[:4000]
             if not text: raise HTTPException(422,'Напиши заметку')
@@ -369,7 +452,8 @@ async def edit_card(lead_id:str,request:Request):
             if not lead.chat_id or lead.stopped or lead.blocked: raise HTTPException(409,'Ответ через бота недоступен')
             text=str(form.get('text','')).strip()
             if not 1<=len(text)<=4000 or form.get('confirmed')!='yes': raise HTTPException(422,'Подтверди отправку текста')
-            enqueue(db,lead,'reply',{'text':text,'buttons':[],'image':''}); db.add(Conversation(lead_id=lead.id,direction='out_queued',text=text)); event(db,lead,'admin_reply_queued')
+            conversation=Conversation(lead_id=lead.id,direction='out_queued',text=text);db.add(conversation);db.flush()
+            enqueue(db,lead,'reply',{'text':text,'buttons':[],'image':'','conversation_id':conversation.id});event(db,lead,'admin_reply_queued')
         elif action=='link_report':
             code=str(form.get('code','')).upper().strip()
             report=db.scalar(select(AuditReport).where(AuditReport.code==code).with_for_update())
@@ -380,7 +464,8 @@ async def edit_card(lead_id:str,request:Request):
         elif action=='delete':
             if form.get('confirm')!=lead.id: raise HTTPException(422,'Подтверди удаление')
             from .manage import record_deletion
-            record_deletion(lead.id)
+            try:record_deletion(lead.id)
+            except Exception:raise HTTPException(503,'Удаление не выполнено: недоступен защищённый журнал. Попробуй позже.')
             db.add(Deletion(id=lead.id))
             for cls in (Job,Link,WebSession,Event,AuditReport,Conversation,Note,Enrollment): db.execute(delete(cls).where(cls.lead_id==lead.id))
             db.delete(lead)
@@ -421,14 +506,104 @@ def validate_settings(cfg):
 def settings_page(request:Request):
     with Session.begin() as db:
         auth=admin(db,request)
-        return templates.TemplateResponse(request=request,name='settings.html',context={'csrf':auth.csrf,'value':json.dumps(settings(db),ensure_ascii=False,indent=2),'mode':config.SEND_MODE})
+        cfg=settings(db)
+        return templates.TemplateResponse(request=request,name='settings.html',context={'csrf':auth.csrf,'cfg':cfg,'sources_text':'\n'.join(k+'='+v for k,v in cfg['sources'].items()),'value':json.dumps(cfg,ensure_ascii=False,indent=2),'mode':config.SEND_MODE})
+
+@app.get('/crm/system',response_class=HTMLResponse)
+def system_page(request:Request):
+    from .operations import launch_checks
+    with Session.begin() as db:
+        auth=admin(db,request)
+        try:checks,flags,backup=launch_checks(db)
+        except Exception:checks=[('Хранилище резервных копий недоступно',False)];flags={};backup=None
+        from .runtime import mode
+        return templates.TemplateResponse(request=request,name='system.html',context={'csrf':auth.csrf,'checks':checks,'flags':flags,'backup':backup,'mode':mode(db),'ready':all(ok for name,ok in checks)})
+
+@app.post('/crm/system')
+async def system_action(request:Request):
+    form=await request.form();lead_id=None
+    with Session.begin() as db:
+        admin(db,request,str(form.get('csrf','')))
+        action=form.get('action')
+        if action=='preview':
+            from .operations import preview
+            try:lead_id=preview(db,str(form.get('key','')))
+            except ValueError as exc:raise HTTPException(422,str(exc))
+        elif action=='test-link':
+            if config.SEND_MODE!='test':raise HTTPException(409,'Тестовый режим выключен')
+            lead=db.scalar(select(Lead).where(Lead.telegram_user_id.in_(config.TEST_CHAT_IDS),Lead.chat_id==config.ADMIN_CHAT_ID))
+            if not lead:raise HTTPException(404)
+            from .service import link
+            return JSONResponse({'url':link(db,lead,'audit','test:audit')})
+        elif action=='test-delete-card':
+            if config.SEND_MODE!='test':raise HTTPException(409)
+            disposable=Lead(name='Тест удаления — техническая проверка',path='test',source='system_test')
+            db.add(disposable);db.flush()
+            return JSONResponse({'lead_id':disposable.id})
+        elif action=='approve':
+            row=db.get(Setting,'launch_review')
+            if not row:row=Setting(id='launch_review',value={});db.add(row)
+            row.value={**row.value,'privacy_approved':form.get('privacy_approved')=='on','channel_approved':form.get('channel_approved')=='on','approved_at':now().isoformat()}
+        elif action=='activate':
+            from .operations import launch_checks
+            checks,flags,backup=launch_checks(db)
+            if config.SEND_MODE=='disabled' or not all(ok for label,ok in checks):raise HTTPException(409,'Сначала заверши проверки и подтверждения на странице запуска')
+            if form.get('confirmed')!='yes':raise HTTPException(422,'Подтверди включение публичного режима')
+            cfg=dict(settings(db));cfg['test_accounts_verified']=True;cfg['enabled']=True
+            db.get(Setting,'campaign').value=cfg
+            row=db.get(Setting,'runtime')
+            if not row:row=Setting(id='runtime',value={});db.add(row)
+            row.value={'live_enabled':True,'enabled_at':now().isoformat()}
+        elif action=='disable-live':
+            row=db.get(Setting,'runtime')
+            if row:row.value={'live_enabled':False,'disabled_at':now().isoformat()}
+        elif action=='backup':
+            from .safety import create_backup,verify_restore
+            try:create_backup();verify_restore()
+            except Exception:raise HTTPException(503,'Не удалось проверить резервную копию. Подробности подключения скрыты.')
+            row=db.get(Setting,'launch_review')
+            if not row:row=Setting(id='launch_review',value={});db.add(row)
+            row.value={**row.value,'restore_verified':True,'restore_verified_at':now().isoformat()}
+        elif action=='verify-backup':
+            from .safety import verify_restore
+            try:verify_restore()
+            except Exception:raise HTTPException(503,'Изолированное восстановление не прошло')
+        elif action=='queue-test':
+            if config.SEND_MODE!='test':raise HTTPException(409)
+            from .pg_checks import run
+            try:result=run()
+            except Exception:raise HTTPException(503,'Проверка очереди не завершена. Рабочие данные не менялись.')
+            row=db.get(Setting,'launch_review')
+            if not row:row=Setting(id='launch_review',value={});db.add(row)
+            row.value={**row.value,'queue_verified':all(result.values()),'queue_verified_at':now().isoformat()}
+        else:raise HTTPException(422)
+    if lead_id:
+        from .worker import dispatch_immediate
+        await dispatch_immediate(lead_id)
+    return RedirectResponse('/crm/system',303)
 
 @app.post('/crm/settings')
 async def save_settings(request:Request):
     form=await request.form()
     with Session.begin() as db:
         admin(db,request,str(form.get('csrf','')))
-        try: cfg=json.loads(str(form.get('value',''))); validate_settings(cfg)
+        try:
+            if 'value' in form:cfg=json.loads(str(form['value']))
+            else:
+                cfg=json.loads(json.dumps(settings(db)))
+                for key in ('channel_url','trainer_url','resource_post_url','privacy_url'):cfg[key]=str(form.get(key,'')).strip()
+                for key in ('enabled','resource_post_enabled'):cfg[key]=form.get(key)=='on'
+                for key in ('window_start','window_end','gap_hours'):cfg[key]=int(form.get(key,''))
+                cfg['sources']={}
+                for line in str(form.get('sources','')).splitlines():
+                    if not line.strip():continue
+                    tag,label=line.split('=',1);cfg['sources'][tag.strip()]=label.strip()
+                for key,step in cfg['messages'].items():
+                    for field in ('text','button','image'):step[field]=str(form.get('message_'+key+'_'+field,'')).strip()
+                    step['enabled']=form.get('message_'+key+'_enabled')=='on'
+                    step['delay_hours']=float(form.get('message_'+key+'_delay',''))
+                    if 'alternative' in step:step['alternative']=str(form.get('message_'+key+'_alternative','')).strip()
+            validate_settings(cfg)
         except (ValueError,TypeError,KeyError) as exc: raise HTTPException(422,str(exc))
         settings(db); db.get(Setting,'campaign').value=cfg
         # Recalculate only pending campaign deadlines relative to first start.

@@ -41,7 +41,9 @@ def link(db, lead, target, message_key=None):
     return BASE_URL + '/go/' + ('#' if SERVERLESS_MODE else '') + token
 
 def enqueue(db, lead, key, snapshot=None, enrollment=None, due=None):
-    db.add(Job(lead_id=lead.id, message_key=key, snapshot=snapshot, enrollment_id=enrollment, due_at=due or now()))
+    job=Job(lead_id=lead.id,message_key=key,snapshot=snapshot,enrollment_id=enrollment,due_at=due or now())
+    db.add(job)
+    return job
 
 def direct(db, lead, text, buttons=None):
     enqueue(db, lead, 'direct', {'text':text, 'buttons':buttons or [], 'image':''})
