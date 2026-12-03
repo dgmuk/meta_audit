@@ -1,0 +1,83 @@
+const fs = require('fs');
+const path = require('path');
+let playwright;
+try { playwright=require('playwright'); }
+catch { playwright=require(path.join(process.env.USERPROFILE,'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright')); }
+const {chromium}=playwright;
+const {pathToFileURL} = require('url');
+(async()=>{
+ const browser=await chromium.launch({headless:true,channel:'msedge'});
+ const page=await browser.newPage({viewport:{width:1440,height:1050},reducedMotion:'reduce'});
+ const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const checks=[];
+ fs.mkdirSync('preview',{recursive:true});
+ const assert=(v,label)=>{if(!v)throw Error(label);checks.push(label)};
+ await page.goto(pathToFileURL(path.resolve('index.html')).href);
+ await page.evaluate(()=>document.fonts.ready);
+ await page.screenshot({path:'preview/desktop.png',fullPage:true});
+ await page.getByRole('button',{name:'Проверить свою систему'}).click();
+ await page.getByRole('button',{name:'Продолжить'}).click();
+ assert(await page.locator('.invalid').count()===2,'Пустой шаг не пропускается');
+ const pick=async(name,value)=>page.locator(`input[name="${name}"][value="${value}"]`).check();
+ await pick('goal','strength');await pick('concern','strength');
+ await page.getByRole('button',{name:'Продолжить'}).click();
+ await pick('load','rule');await pick('log','full');
+ await page.getByRole('button',{name:'Продолжить'}).click();
+ await pick('food','tracked');await pick('metrics','strength');
+ await page.getByRole('button',{name:'Продолжить'}).click();
+ assert(await page.locator('#field-metrics').evaluate(e=>e.classList.contains('invalid')),'Для метрик нужен период');
+ await pick('period','long');
+ assert(await page.locator('#field-metrics .field-error').count()===0,'Ошибка периода очищается после ответа');
+ await page.getByRole('button',{name:'Продолжить'}).click();
+ await pick('recovery','tracked');await pick('adjust','data');
+ assert(await page.locator('#progress-label').textContent()==='8 из 8','Прогресс учитывает все 8 вопросов');
+ await page.getByRole('button',{name:'Получить результат'}).click();
+ assert(await page.locator('#result').isVisible(),'Результат открывается');
+ assert(await page.locator('#good-count').textContent()==='6','Организованная система: 6 подтверждённых элементов');
+ assert(await page.locator('#check-count').textContent()==='0','Организованная система: нет ложных проблем');
+ assert((await page.locator('#message').inputValue()).includes('Рост силы'),'Сообщение включает цель');
+ await page.screenshot({path:'preview/result.png',fullPage:true});
+ await page.evaluate(()=>Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error('Denied')}}}));
+ await page.getByRole('button',{name:'1. Скопировать результат',exact:true}).click();
+ assert(await page.locator('#message-details').evaluate(e=>e.open),'Если копирование запрещено, открывается текст для ручного копирования');
+ assert(await page.locator('#message').evaluate(e=>e.selectionEnd===e.value.length&&e.selectionStart===0),'Резервное копирование выделяет полный текст');
+ await page.getByRole('button',{name:'Изменить ответы'}).click();
+ await page.getByRole('button',{name:'03 · Питание'}).click();
+ await pick('metrics','none');
+ assert(!await page.locator('[name=metrics][value=strength]').isChecked(),'Нет метрик исключает остальные варианты');
+ assert(await page.locator('#field-period').isHidden(),'Период скрывается при отсутствии метрик');
+ await pick('metrics','weight');
+ assert(!await page.locator('[name=metrics][value=none]').isChecked(),'Выбор метрики исключает вариант «нет»');
+ await pick('period','short');
+ await page.getByRole('button',{name:'04 · Восстановление'}).click();
+ await page.getByRole('button',{name:'Получить результат'}).click();
+ assert((await page.locator('#next-step').textContent()).includes('рабочих подходов'),'При цели сила и только весе тела приоритет — записи силовых');
+ await page.reload();
+ assert(await page.locator('#start-btn').textContent()==='Продолжить мини-аудит','Черновик восстанавливается');
+ await page.getByRole('button',{name:'Продолжить мини-аудит',exact:true}).click();
+ await page.getByRole('button',{name:'Очистить ответы',exact:true}).click();
+ await page.getByRole('button',{name:'Подтвердить очистку',exact:true}).click();
+ assert(await page.locator('input:checked').count()===0,'Подтверждённая очистка удаляет ответы');
+ assert(await page.locator('#progress-label').textContent()==='0 из 8','Очистка сбрасывает прогресс');
+ for(const raw of ['null','[]','{broken']){
+  await page.evaluate(raw=>localStorage.setItem('metasystem-audit-v1',raw),raw);await page.reload();
+ }
+ assert(errors.length===0,'Ошибок JavaScript нет, включая повреждённые черновики');
+ await page.evaluate(()=>localStorage.clear());await page.reload();
+ await page.evaluate(()=>document.fonts.ready);
+ await page.setViewportSize({width:390,height:844});
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Мобильная: нет горизонтальной прокрутки');
+ await page.screenshot({path:'preview/mobile.png',fullPage:true});
+ await page.getByRole('button',{name:'Проверить свою систему'}).click();
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Мобильная анкета: нет горизонтальной прокрутки');
+ await page.screenshot({path:'preview/mobile-audit.png',fullPage:true});
+ const profiles=await page.evaluate(()=>{
+  const out=[];for(const goal of ['fat','muscle','recomp','strength'])for(const load of ['rule','coach','feel','repeat'])for(const log of ['full','basic','partial','none'])for(const food of ['tracked','plan','healthy','none'])for(const period of ['short','month','two','long','none'])for(const recovery of ['tracked','mental','late','none'])for(const adjust of ['data','calendar','react','fixed','coach']){
+   const a={goal,load,log,food,period,recovery,adjust,metrics:['weight','measure','photo','strength'],concern:['unclear'],comment:''};const r=model(a);if(!r.next||!Array.isArray(r.good)||!Array.isArray(r.check))throw Error('Invalid result');out.push(1);
+  }return out.length;
+ });
+ checks.push(`${profiles} комбинаций ответов: корректная структура результата`);
+ fs.writeFileSync('verification-results.json',JSON.stringify({checks,errors},null,2));
+ console.log(JSON.stringify({checks,errors},null,2));
+ await browser.close();
+})().catch(e=>{console.error(e);process.exit(1)});
