@@ -1,6 +1,6 @@
 """Initial MetaSystem schema."""
 from alembic import op
-from bot.db import Base
+from bot.migrations.schema_v1 import Base
 revision='001'
 down_revision=None
 branch_labels=None

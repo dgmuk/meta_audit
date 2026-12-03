@@ -9,7 +9,7 @@ from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, FSInputFil
 from aiogram.exceptions import TelegramRetryAfter, TelegramForbiddenError, TelegramBadRequest, TelegramNetworkError
 from . import config
 from .db import Session, Job, Lead, AuditReport, Setting, now
-from .service import settings, allowed, link, slot, pause
+from .service import settings, allowed, link, slot, pause, event, stop_event
 
 def telegram_bot():
     return Bot(config.BOT_TOKEN,session=AiohttpSession(timeout=10 if config.SERVERLESS_MODE else 60))
@@ -22,9 +22,9 @@ def snapshot(db, job, lead, cfg):
     label = step['button']
     if key == '2' and cfg['resource_post_enabled']:
         text = step['alternative']; target='resource'; label='Забрать таблицу в канале'
-    buttons = [[label,link(db,lead,target)]]
+    buttons = [[label,link(db,lead,target,key)]]
     if key == '4' and not db.scalar(select(AuditReport).where(AuditReport.lead_id==lead.id)):
-        text = step['alternative']; buttons = [['Открыть аудит',link(db,lead,'audit')],['Написать Дмитрию',link(db,lead,'dm')]]
+        text = step['alternative']; buttons = [['Открыть аудит',link(db,lead,'audit',key)],['Написать Дмитрию',link(db,lead,'dm',key)]]
     return {'text':text,'buttons':buttons,'image':step['image']}
 
 async def deliver(bot, db, lead, snap, chat_id=None):
@@ -102,9 +102,12 @@ async def tick(bot, only_lead_id=None):
         try:
             result=await deliver(bot,db,lead,job.snapshot,dest)
             job.state='sent'; job.sent_at=now(); job.message_id=result.message_id
+            if campaign: event(db,lead,'message_sent',{'message_key':job.message_key})
         except TelegramRetryAfter as exc:
             job.state='pending'; job.due_at=now()+timedelta(seconds=exc.retry_after+1); job.error='429'
-        except TelegramForbiddenError:
+        except TelegramForbiddenError as exc:
+            if not lead.blocked:
+                stop_event(db,lead,'bot_blocked' if 'bot was blocked by the user' in exc.message.lower() else 'bot_unavailable')
             job.state='failed'; job.error='blocked'; lead.blocked=True; pause(db,lead,'blocked')
         except TelegramBadRequest:
             job.state='failed'; job.error='telegram_rejected'

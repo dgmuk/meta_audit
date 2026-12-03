@@ -15,7 +15,7 @@ from sqlalchemy import select, func, delete
 from sqlalchemy.exc import IntegrityError
 from aiogram.types import Update as TelegramUpdate
 from . import config
-from .db import Session, Lead, WebSession, Link, Event, AuditReport, Job, Enrollment, Conversation, Note, Setting, AdminSession, RateLimit, Deletion, now
+from .db import Session, Lead, WebSession, Link, Event, AuditReport, Job, Enrollment, Conversation, Note, Setting, AdminSession, RateLimit, Deletion, EntryClick, now
 from .service import settings, digest, event, pause, enqueue, handle_update, resume
 from .audit_model import calculate
 
@@ -166,15 +166,31 @@ def go(token:str,request:Request):
         if not lead: raise HTTPException(404)
         cfg=settings(db); target=row.target
         if target not in ('lesson','audit','dm','result','channel','resource'): raise HTTPException(404)
+        attribution={'message_key':row.message_key or 'menu','target':target}
+        if target in ('lesson','audit'): event(db,lead,target+'_clicked',attribution)
         if target in ('dm','result'):
-            event(db,lead,'dm_clicked')
+            event(db,lead,'dm_clicked',attribution)
             response=RedirectResponse('/result' if target=='result' else cfg['trainer_url'],status_code=303)
         elif target in ('channel','resource'):
-            event(db,lead,'channel_clicked'); response=RedirectResponse(cfg['resource_post_url'] if target=='resource' else cfg['channel_url'],status_code=303)
+            event(db,lead,'channel_clicked',attribution); response=RedirectResponse(cfg['resource_post_url'] if target=='resource' else cfg['channel_url'],status_code=303)
         else:
             event(db,lead,'link_attribution_unverified'); response=RedirectResponse('/audit/' if target=='audit' else '/',status_code=303)
         if target not in ('result','dm'):
             new_web_session(db,lead,response)
+        return response
+
+@app.get('/b/{tag}')
+def bot_entry(tag:str,request:Request):
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',tag): raise HTTPException(404)
+    if not config.BOT_USERNAME: raise HTTPException(503,'Ссылка бота пока не настроена')
+    with Session.begin() as db:
+        rate(db,'bot-entry:'+request.client.host,30)
+        cfg=settings(db)
+        cookie=request.cookies.get('ms_entry','')
+        if not re.fullmatch(r'[A-Za-z0-9_-]{43}',cookie):cookie=secrets.token_urlsafe(32)
+        db.add(EntryClick(session_hash=digest(cookie),source=cfg['sources'].get(tag,'unknown')))
+        response=RedirectResponse('https://t.me/'+config.BOT_USERNAME.lstrip('@')+'?start='+tag,303)
+        response.set_cookie('ms_entry',cookie,max_age=21600,httponly=True,secure=config.SECURE,samesite='lax')
         return response
 
 @app.post('/api/events')
@@ -278,9 +294,23 @@ async def login(request:Request):
     return response
 
 @app.get('/crm',response_class=HTMLResponse)
-def crm(request:Request,q:str='',source:str='',status:str='',completed:str='',contact:str='',since:str=''):
+def analytics_page(request:Request,source:str='',since:str='',until:str=''):
+    from .analytics import report
+    with Session.begin() as db:
+        auth=admin(db,request)
+        try:data=report(db,source,since,until)
+        except ValueError:raise HTTPException(422,'Проверь даты периода')
+        cfg=settings(db)
+        return templates.TemplateResponse(request=request,name='analytics.html',context={'data':data,'source':source,'since':since,'until':until,'csrf':auth.csrf,'mode':config.SEND_MODE,'entry_url':config.BASE_URL+'/b/ig_bio','messages':cfg['messages']})
+
+@app.get('/crm/leads',response_class=HTMLResponse)
+def crm(request:Request,q:str='',source:str='',status:str='',completed:str='',contact:str='',since:str='',until:str='',metric:str='',step:str=''):
     with Session.begin() as db:
         auth=admin(db,request); query=select(Lead)
+        if metric:
+            from .analytics import cohort,metric_query
+            try:query=query.where(Lead.id.in_(cohort(source,since,until)),Lead.id.in_(metric_query(metric,step or None)))
+            except ValueError:raise HTTPException(422,'Некорректный фильтр аналитики')
         if q:
             report_ids=select(AuditReport.lead_id).where(AuditReport.code.ilike('%'+q[:100]+'%'))
             query=query.where(Lead.name.ilike('%'+q[:100]+'%')|Lead.username.ilike('%'+q[:100]+'%')|Lead.id.in_(report_ids))
@@ -288,7 +318,7 @@ def crm(request:Request,q:str='',source:str='',status:str='',completed:str='',co
         if status: query=query.where(Lead.status==status)
         if completed: query=query.where(Lead.audit_completed==(completed=='yes'))
         if contact: query=query.where((Lead.username.is_not(None)|Lead.id.in_(select(AuditReport.lead_id).where(AuditReport.contact!=''))) if contact=='yes' else (Lead.username.is_(None)&~Lead.id.in_(select(AuditReport.lead_id).where(AuditReport.contact!=''))))
-        if since:
+        if since and not metric:
             try: query=query.where(Lead.created_at>=datetime.fromisoformat(since))
             except ValueError: raise HTTPException(422)
         leads=list(db.scalars(query.order_by(Lead.last_at.desc()).limit(200)))

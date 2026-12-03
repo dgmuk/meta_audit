@@ -45,6 +45,7 @@ class Link(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     lead_id: Mapped[str] = mapped_column(ForeignKey('leads.id', ondelete='CASCADE'))
     target: Mapped[str] = mapped_column(String(16))
+    message_key: Mapped[str | None] = mapped_column(String(16))
     expires_at: Mapped[datetime] = mapped_column(DateTime)
 
 class Event(Base):
@@ -52,6 +53,7 @@ class Event(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     lead_id: Mapped[str] = mapped_column(ForeignKey('leads.id', ondelete='CASCADE'))
     kind: Mapped[str] = mapped_column(String(64))
+    details: Mapped[dict | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
 
 class AuditReport(Base):
@@ -131,3 +133,10 @@ class Deletion(Base):
     __tablename__ = 'deletions'
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+
+class EntryClick(Base):
+    __tablename__ = 'entry_clicks'
+    id: Mapped[str] = mapped_column(String(36),primary_key=True,default=uid)
+    session_hash: Mapped[str] = mapped_column(String(64),index=True)
+    source: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime,default=now,index=True)

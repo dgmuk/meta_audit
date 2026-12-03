@@ -119,7 +119,7 @@ async def run():
             while True:
                 try:
                     updates = await bot(GetUpdates(offset=state.get('offset',0),timeout=20,
-                                                   allowed_updates=['message','callback_query']),request_timeout=30)
+                                                   allowed_updates=['message','callback_query','my_chat_member']),request_timeout=30)
                 except TelegramNetworkError:
                     print('Временная ошибка соединения с Telegram. Повтор подключения.', flush=True)
                     await asyncio.sleep(5)
@@ -132,7 +132,9 @@ async def run():
                     data = item.model_dump(exclude_none=True,by_alias=True)
                     msg = data.get('message')
                     callback = data.get('callback_query')
+                    member = data.get('my_chat_member')
                     accepted = eligible(msg,pinned) if msg else bool(callback and pinned and callback['from']['id']==pinned)
+                    if member and pinned and member.get('chat',{}).get('id')==pinned: accepted=True
                     if accepted:
                         if not pinned:
                             pinned = msg['from']['id']

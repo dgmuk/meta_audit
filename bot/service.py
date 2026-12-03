@@ -15,9 +15,9 @@ def settings(db):
         row = Setting(id='campaign', value=defaults()); db.add(row); db.flush()
     return row.value
 
-def event(db, lead, kind):
+def event(db, lead, kind, details=None):
     lead.last_at = now()
-    db.add(Event(lead_id=lead.id, kind=kind))
+    db.add(Event(lead_id=lead.id, kind=kind,details=details))
     if kind == 'audit_completed': lead.audit_completed = True
     if kind == 'dm_clicked': pause(db, lead, 'dm_clicked')
 
@@ -28,9 +28,15 @@ def pause(db, lead, reason):
 def allowed(lead):
     return not (lead.stopped or lead.blocked or lead.pause_reason or lead.status in STOP_STATUSES)
 
-def link(db, lead, target):
+def last_sent_step(db,lead):
+    return db.scalar(select(Job.message_key).where(Job.lead_id==lead.id,Job.message_key.in_(['1','2','3','4']),Job.state=='sent').order_by(Job.sent_at.desc()).limit(1)) or '0'
+
+def stop_event(db,lead,kind):
+    event(db,lead,kind,{'after_step':last_sent_step(db,lead)})
+
+def link(db, lead, target, message_key=None):
     token = secrets.token_urlsafe(32)
-    db.add(Link(id=digest(token), lead_id=lead.id, target=target, expires_at=now()+timedelta(days=30)))
+    db.add(Link(id=digest(token), lead_id=lead.id, target=target,message_key=message_key, expires_at=now()+timedelta(days=30)))
     # URL fragments stay out of Vercel access logs; exchange through a POST body.
     return BASE_URL + '/go/' + ('#' if SERVERLESS_MODE else '') + token
 
@@ -63,7 +69,11 @@ def handle_update(db, payload):
     if member:
         lead = db.scalar(select(Lead).where(Lead.chat_id == member['chat']['id']).with_for_update())
         if lead:
-            lead.blocked = member['new_chat_member']['status'] in ('kicked','left')
+            state=member['new_chat_member']['status']
+            if state=='kicked' and member.get('old_chat_member',{}).get('status')!='kicked': stop_event(db,lead,'bot_blocked')
+            elif state=='left' and not lead.blocked: stop_event(db,lead,'bot_unavailable')
+            elif state=='member' and lead.blocked: event(db,lead,'bot_unblocked')
+            lead.blocked = state in ('kicked','left')
             if lead.blocked: pause(db, lead, 'blocked')
         return
     msg = payload.get('message', {})
@@ -92,6 +102,7 @@ def handle_update(db, payload):
         target = command[1:]
         direct(db,lead,{'lesson':'Урок и мини-аудит','audit':'Мини-аудит тренировок','channel':'Канал Дмитрия'}[target], [['Открыть',link(db,lead,target)]])
     elif command == '/stop':
+        if not lead.stopped: stop_event(db,lead,'reminders_disabled')
         lead.stopped = True; pause(db,lead,'stop')
         direct(db,lead,'Напоминания отключены. Урок и аудит по-прежнему доступны через меню бота', [['Включить напоминания','callback:resume']])
     elif command == '/resume':

@@ -14,7 +14,7 @@ const base='https://metasystem-audit.vercel.app';
   await Promise.all([page.waitForNavigation(),page.getByRole('button',{name:'Войти в CRM',exact:true}).click()]);
   assert.equal(postedOrigin,base);
   assert.equal(new URL(page.url()).pathname,'/crm');
-  await page.getByRole('heading',{name:'Карточки и действия',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Аналитика бота',exact:true}).waitFor();
   // Session survives another authenticated route; valid admin CSRF also works.
   await page.goto(base+'/crm/settings');
   await page.getByRole('heading',{name:'Сообщения и настройки',exact:true}).waitFor();
