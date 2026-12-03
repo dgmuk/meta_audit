@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
+  "functions": {
+    "bot/vercel_app.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{.git/**,.env,.env.*,bot/.venv/**,bot/tests/**,bot/*.db,bot/.local-test-state.*,bot/deletions.log,preview/**,skills/**,backups/**}"
+    }
+  },
+  "schedules": {
+    "metasystem-reminders": {
+      "schedule": "7,22,37,52 * * * *",
+      "path": "/internal/scheduled-queue",
+      "requestMethod": "POST",
+      "timezone": "Europe/Moscow",
+      "jitter": 15
+    }
+  }
+}

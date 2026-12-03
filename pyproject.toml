@@ -1,0 +1,5 @@
+[tool.vercel]
+entrypoint = "bot.vercel_app:app"
+
+[tool.vercel.scripts]
+build = "python -m bot.vercel_build"

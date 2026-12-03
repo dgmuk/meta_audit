@@ -1,0 +1,14 @@
+.git
+.env
+.env.*
+!.env.example
+bot/.venv
+**/__pycache__
+**/*.db
+bot/.local-test-state.*
+bot/deletions.log
+preview
+skills
+backups
+.pytest_cache
+.preview-tunnel

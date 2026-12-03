@@ -1,0 +1,114 @@
+import hashlib
+import secrets
+from datetime import timedelta, timezone
+from zoneinfo import ZoneInfo
+from sqlalchemy import select, update
+from .db import Lead, Link, Event, Job, Setting, Enrollment, Conversation, Update, now
+from .seed_messages import defaults
+from .config import BASE_URL, STOP_STATUSES, SERVERLESS_MODE
+
+def digest(value): return hashlib.sha256(value.encode()).hexdigest()
+
+def settings(db):
+    row = db.get(Setting, 'campaign')
+    if not row:
+        row = Setting(id='campaign', value=defaults()); db.add(row); db.flush()
+    return row.value
+
+def event(db, lead, kind):
+    lead.last_at = now()
+    db.add(Event(lead_id=lead.id, kind=kind))
+    if kind == 'audit_completed': lead.audit_completed = True
+    if kind == 'dm_clicked': pause(db, lead, 'dm_clicked')
+
+def pause(db, lead, reason):
+    lead.pause_reason = reason
+    db.execute(update(Job).where(Job.lead_id == lead.id, Job.state == 'pending', Job.message_key.in_(['1','2','3','4'])).values(state='skipped', error=reason))
+
+def allowed(lead):
+    return not (lead.stopped or lead.blocked or lead.pause_reason or lead.status in STOP_STATUSES)
+
+def link(db, lead, target):
+    token = secrets.token_urlsafe(32)
+    db.add(Link(id=digest(token), lead_id=lead.id, target=target, expires_at=now()+timedelta(days=30)))
+    # URL fragments stay out of Vercel access logs; exchange through a POST body.
+    return BASE_URL + '/go/' + ('#' if SERVERLESS_MODE else '') + token
+
+def enqueue(db, lead, key, snapshot=None, enrollment=None, due=None):
+    db.add(Job(lead_id=lead.id, message_key=key, snapshot=snapshot, enrollment_id=enrollment, due_at=due or now()))
+
+def direct(db, lead, text, buttons=None):
+    enqueue(db, lead, 'direct', {'text':text, 'buttons':buttons or [], 'image':''})
+
+def slot(due, last, cfg):
+    if last: due = max(due, last+timedelta(hours=cfg['gap_hours']))
+    local = due.replace(tzinfo=timezone.utc).astimezone(ZoneInfo('Europe/Moscow'))
+    if local.hour >= cfg['window_end']:
+        local = (local+timedelta(days=1)).replace(hour=cfg['window_start'],minute=0,second=0,microsecond=0)
+    elif local.hour < cfg['window_start']:
+        local = local.replace(hour=cfg['window_start'],minute=0,second=0,microsecond=0)
+    return local.astimezone(timezone.utc).replace(tzinfo=None)
+
+def handle_update(db, payload):
+    if db.get(Update, payload['update_id']): return
+    db.add(Update(id=payload['update_id'])); db.flush()
+    callback=payload.get('callback_query')
+    if callback:
+        lead=db.scalar(select(Lead).where(Lead.telegram_user_id==callback['from']['id']).with_for_update())
+        if lead and callback.get('data')=='resume':
+            resume(db,lead)
+            enqueue(db,lead,'callback',{'callback_id':callback['id'],'text':'Напоминания включены'})
+        return
+    member = payload.get('my_chat_member')
+    if member:
+        lead = db.scalar(select(Lead).where(Lead.chat_id == member['chat']['id']).with_for_update())
+        if lead:
+            lead.blocked = member['new_chat_member']['status'] in ('kicked','left')
+            if lead.blocked: pause(db, lead, 'blocked')
+        return
+    msg = payload.get('message', {})
+    if msg.get('chat',{}).get('type') != 'private' or 'from' not in msg: return
+    user = msg['from']; text = msg.get('text', '')
+    command = text.split(' ',1)[0].split('@',1)[0]
+    lead = db.scalar(select(Lead).where(Lead.telegram_user_id == user['id']).with_for_update())
+    cfg = settings(db)
+    if not lead:
+        if command != '/start': return
+        tag = text.split(' ',1)[1] if ' ' in text else ''
+        lead = Lead(telegram_user_id=user['id'], chat_id=msg['chat']['id'], source=cfg['sources'].get(tag,'unknown'), path='bot')
+        db.add(lead); db.flush()
+        enrollment = Enrollment(lead_id=lead.id); db.add(enrollment); db.flush()
+        for key, step in cfg['messages'].items():
+            enqueue(db, lead, key, enrollment=enrollment.id, due=enrollment.created_at+timedelta(hours=step['delay_hours']))
+        event(db,lead,'bot_started')
+        first = True
+    else: first = False
+    lead.name = ' '.join(filter(None,[user.get('first_name'),user.get('last_name')]))[:256]
+    lead.username = user.get('username'); lead.language = user.get('language_code'); lead.blocked = False
+    if command == '/start':
+        if not first:
+            direct(db,lead,'Урок и аудит доступны по кнопке ниже.', [['Смотреть урок и пройти аудит',link(db,lead,'lesson')]])
+    elif command in ('/lesson','/audit','/channel'):
+        target = command[1:]
+        direct(db,lead,{'lesson':'Урок и мини-аудит','audit':'Мини-аудит тренировок','channel':'Канал Дмитрия'}[target], [['Открыть',link(db,lead,target)]])
+    elif command == '/stop':
+        lead.stopped = True; pause(db,lead,'stop')
+        direct(db,lead,'Напоминания отключены. Урок и аудит по-прежнему доступны через меню бота', [['Включить напоминания','callback:resume']])
+    elif command == '/resume':
+        resume(db,lead)
+    elif command == '/help':
+        direct(db,lead,'/lesson — урок\n/audit — аудит\n/channel — канал\n/stop — отключить напоминания\n/resume — включить напоминания. Можно написать Дмитрию здесь.')
+    else:
+        db.add(Conversation(lead_id=lead.id,direction='in',text=text[:4096] or '[Сообщение без текста; вложение в Telegram]'))
+        pause(db,lead,'user_message'); event(db,lead,'user_message')
+        if not lead.ack_at or lead.ack_at < now()-timedelta(hours=24):
+            direct(db,lead,'Сообщение получил. Дмитрий увидит его и сможет ответить здесь. Если удобнее общаться напрямую, можешь написать ему в личку', [['Открыть личку',link(db,lead,'dm')]])
+            lead.ack_at = now()
+
+def resume(db,lead):
+    lead.stopped = False
+    if lead.pause_reason == 'stop':
+        lead.pause_reason = None
+        db.execute(update(Job).where(Job.lead_id==lead.id,Job.state=='skipped',Job.error=='stop').values(state='pending',due_at=now(),error=None))
+    event(db,lead,'reminders_enabled')
+    direct(db,lead,'Напоминания включены. Уже отправленные сообщения не повторятся.')

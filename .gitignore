@@ -4,3 +4,12 @@ preview/*
 !preview/before.html
 *-results.json
 .publish-pages.py
+.env
+bot/.venv/
+__pycache__/
+.pytest_cache/
+*.db
+backups/
+bot/deletions.log
+bot/.local-test-state.*
+.vercel/

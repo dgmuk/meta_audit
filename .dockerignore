@@ -1,0 +1,11 @@
+.git
+bot/.venv
+**/__pycache__
+**/*.db
+.env
+backups
+preview
+.pytest_cache
+bot/.local-test-state.*
+bot/deletions.log
+.preview-tunnel

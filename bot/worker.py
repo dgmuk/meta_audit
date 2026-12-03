@@ -1,0 +1,129 @@
+"""One durable worker. Row locks serialize sends with stop/pause operations."""
+import asyncio
+from datetime import timedelta
+from pathlib import Path
+from sqlalchemy import select, update
+from aiogram import Bot
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton, FSInputFile
+from aiogram.exceptions import TelegramRetryAfter, TelegramForbiddenError, TelegramBadRequest, TelegramNetworkError
+from . import config
+from .db import Session, Job, Lead, AuditReport, Setting, now
+from .service import settings, allowed, link, slot, pause
+
+def telegram_bot():
+    return Bot(config.BOT_TOKEN,session=AiohttpSession(timeout=10 if config.SERVERLESS_MODE else 60))
+
+def snapshot(db, job, lead, cfg):
+    if job.snapshot: return job.snapshot
+    step = cfg['messages'][job.message_key]
+    key = job.message_key
+    text = step['text']; target = {'1':'lesson','2':'channel','3':'audit','4':'result'}[key]
+    label = step['button']
+    if key == '2' and cfg['resource_post_enabled']:
+        text = step['alternative']; target='resource'; label='Забрать таблицу в канале'
+    buttons = [[label,link(db,lead,target)]]
+    if key == '4' and not db.scalar(select(AuditReport).where(AuditReport.lead_id==lead.id)):
+        text = step['alternative']; buttons = [['Открыть аудит',link(db,lead,'audit')],['Написать Дмитрию',link(db,lead,'dm')]]
+    return {'text':text,'buttons':buttons,'image':step['image']}
+
+async def deliver(bot, db, lead, snap, chat_id=None):
+    if snap.get('callback_id'):
+        from types import SimpleNamespace
+        await bot.answer_callback_query(snap['callback_id'],text=snap['text'])
+        return SimpleNamespace(message_id=None)
+    markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t,callback_data=u[9:]) if u.startswith('callback:') else InlineKeyboardButton(text=t,url=u)] for t,u in snap.get('buttons',[])]) if snap.get('buttons') else None
+    dest = chat_id or lead.chat_id
+    image = snap.get('image')
+    if image:
+        cache = db.get(Setting,'photo:'+image)
+        file = config.ROOT/'bot/spec/assets'/image
+        if cache or file.is_file():
+            try:
+                result = await bot.send_photo(dest,photo=cache.value['file_id'] if cache else FSInputFile(file),caption=snap['text'],reply_markup=markup)
+                if not cache: db.add(Setting(id='photo:'+image,value={'file_id':result.photo[-1].file_id}))
+                return result
+            except TelegramBadRequest:
+                if cache: db.delete(cache)
+                # Definitive rejection is safe to fall back. Never retry a timeout.
+    return await bot.send_message(dest,snap['text'],reply_markup=markup)
+
+async def tick(bot, only_lead_id=None):
+    # A worker crash after Telegram accepted a request is ambiguous: no blind resend.
+    with Session.begin() as db:
+        db.execute(update(Job).where(Job.state=='sending',Job.locked_at < now()-timedelta(minutes=5)).values(state='uncertain',error='worker_interrupted'))
+    with Session.begin() as db:
+        cfg = settings(db)
+        query=select(Job.id,Job.lead_id).where(Job.state=='pending',Job.due_at<=now())
+        if only_lead_id: query=query.where(Job.lead_id==only_lead_id)
+        candidate = db.execute(query.order_by(Job.due_at,Job.id).limit(1)).first()
+        if not candidate: return False
+        # Lock the lead before its jobs, just like pause/stop/admin operations.
+        lead = db.scalar(select(Lead).where(Lead.id==candidate.lead_id).with_for_update())
+        if not lead: return False
+        job = db.scalar(select(Job).where(Job.id==candidate.id,Job.state=='pending').with_for_update(skip_locked=True))
+        if not job: return False
+        campaign = job.message_key in ('1','2','3','4')
+        dest = config.ADMIN_CHAT_ID if job.message_key=='notify' else lead.chat_id
+        if not config.can_send(dest) or (config.SEND_MODE=='live' and not cfg['test_accounts_verified']):
+            job.due_at = now()+timedelta(minutes=1); return False
+        if campaign:
+            if not allowed(lead): job.state='skipped'; job.error='stopped'; return True
+            if not cfg['enabled']:
+                job.due_at=now()+timedelta(minutes=1); return False
+            if not cfg['messages'][job.message_key]['enabled']:
+                job.state='skipped'; job.error='step_disabled'; return True
+            if job.message_key=='3' and lead.audit_completed: job.state='skipped'; return True
+            if job.message_key!='1':
+                earlier = db.scalar(select(Job).where(Job.enrollment_id==job.enrollment_id,Job.message_key.in_(['1','2','3','4']),Job.message_key<job.message_key,Job.state.in_(['pending','sending','uncertain'])).limit(1))
+                if earlier: job.due_at=now()+timedelta(minutes=1); return False
+                last = db.scalar(select(Job.sent_at).where(Job.lead_id==lead.id,Job.message_key.in_(['2','3','4']),Job.state=='sent').order_by(Job.sent_at.desc()).limit(1))
+                due = slot(max(job.due_at,now()),last,cfg)
+                if due>now()+timedelta(seconds=1): job.due_at=due; return False
+        elif job.message_key == 'reply' and (lead.stopped or lead.blocked):
+            job.state='skipped'; job.error='messages_disabled'; return True
+        elif job.message_key=='direct' and lead.blocked:
+            job.state='skipped'; return True
+        job.snapshot = snapshot(db,job,lead,cfg); job.state='sending'; job.locked_at=now(); job.attempts+=1
+        job_id=job.id
+        # Commit the send intent while retaining the lead lock in the sending transaction below.
+    with Session.begin() as db:
+        lookup=db.get(Job,job_id)
+        if not lookup: return True
+        lead=db.scalar(select(Lead).where(Lead.id==lookup.lead_id).with_for_update())
+        if not lead: return True
+        job=db.scalar(select(Job).where(Job.id==job_id).with_for_update().execution_options(populate_existing=True))
+        if not job or job.state!='sending': return True
+        current=settings(db)
+        if not config.can_send(dest) or (config.SEND_MODE=='live' and not current['test_accounts_verified']) or (campaign and not current['enabled']):
+            job.state='pending';job.due_at=now()+timedelta(minutes=1);return False
+        if campaign and not allowed(lead): job.state='skipped'; return True
+        if job.message_key=='reply' and (lead.stopped or lead.blocked): job.state='skipped'; return True
+        try:
+            result=await deliver(bot,db,lead,job.snapshot,dest)
+            job.state='sent'; job.sent_at=now(); job.message_id=result.message_id
+        except TelegramRetryAfter as exc:
+            job.state='pending'; job.due_at=now()+timedelta(seconds=exc.retry_after+1); job.error='429'
+        except TelegramForbiddenError:
+            job.state='failed'; job.error='blocked'; lead.blocked=True; pause(db,lead,'blocked')
+        except TelegramBadRequest:
+            job.state='failed'; job.error='telegram_rejected'
+        except (TelegramNetworkError, TimeoutError, OSError):
+            job.state='uncertain'; job.error='network_uncertain'
+    return True
+
+async def dispatch_immediate(lead_id):
+    """Complete bounded delivery before returning a serverless webhook response."""
+    if not config.SERVERLESS_MODE or not config.BOT_TOKEN or config.SEND_MODE=='disabled': return
+    async with telegram_bot() as bot:
+        for _ in range(3):
+            if not await tick(bot,only_lead_id=lead_id): break
+
+async def main():
+    if not config.BOT_TOKEN: raise SystemExit('Set BOT_TOKEN before starting worker')
+    async with Bot(config.BOT_TOKEN) as bot:
+        while True:
+            await tick(bot)
+            await asyncio.sleep(1)  # Polling only; all delayed work lives in PostgreSQL.
+
+if __name__=='__main__': asyncio.run(main())

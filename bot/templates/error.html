@@ -1,0 +1,1 @@
+{% extends 'base.html' %}{% block content %}<h1>{{ 'Нужен вход в CRM' if login else 'Не удалось сохранить действие' }}</h1><p role="alert">{{ error }}</p>{% if login %}<a class="button" href="/crm/login">Войти в CRM</a>{% else %}<button type="button" onclick="history.back()">Вернуться и исправить</button><p><a href="/crm">Открыть карточки</a></p>{% endif %}{% endblock %}
