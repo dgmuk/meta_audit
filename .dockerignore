@@ -3,6 +3,8 @@ bot/.venv
 **/__pycache__
 **/*.db
 .env
+.env.*
+.vercel
 backups
 preview
 .pytest_cache

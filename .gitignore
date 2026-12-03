@@ -13,3 +13,6 @@ backups/
 bot/deletions.log
 bot/.local-test-state.*
 .vercel/
+
+.env.*
+!.env.example
