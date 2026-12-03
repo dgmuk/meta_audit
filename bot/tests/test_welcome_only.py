@@ -17,3 +17,19 @@ def test_test_mode_never_sends_outside_pinned_allowlist(monkeypatch):
     monkeypatch.setattr(config,'TEST_CHAT_IDS',{42})
     assert config.can_send(42)
     assert not config.can_send(43)
+
+def test_paused_reminders_do_not_block_stop_resume_acknowledgements(monkeypatch):
+    from bot.tests.test_chain import start,update,FakeBot,run
+    from bot.db import Base,engine,Session
+    from bot.service import handle_update,settings
+    Base.metadata.drop_all(engine);Base.metadata.create_all(engine)
+    monkeypatch.setattr(config,'SEND_MODE','test')
+    monkeypatch.setattr(config,'TEST_WELCOME_ONLY',True)
+    monkeypatch.setattr(config,'can_send',lambda chat:bool(chat))
+    start();bot=FakeBot();run(bot)
+    with Session.begin() as db:handle_update(db,update('/stop',2))
+    run(bot)
+    assert 'Напоминания отключены.' in bot.sent[-1][1]
+    with Session.begin() as db:handle_update(db,update('/resume',3))
+    run(bot)
+    assert 'Напоминания включены.' in bot.sent[-1][1]

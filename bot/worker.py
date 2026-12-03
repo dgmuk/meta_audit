@@ -60,6 +60,10 @@ async def tick(bot, only_lead_id=None):
     with Session.begin() as db:
         cfg = settings(db)
         query=select(Job.id,Job.lead_id).where(Job.state=='pending',Job.due_at<=now())
+        # A paused welcome-only campaign must not occupy the first queue slot
+        # ahead of acknowledgements for /stop, /resume or material commands.
+        if config.SEND_MODE=='test' and config.TEST_WELCOME_ONLY:
+            query=query.where(Job.message_key.not_in(['2','3','4']))
         if only_lead_id: query=query.where(Job.lead_id==only_lead_id)
         candidate = db.execute(query.order_by(Job.due_at,Job.id).limit(1)).first()
         if not candidate: return False
