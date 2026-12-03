@@ -20,7 +20,13 @@ const head = source.slice(source.indexOf('<head>'), source.indexOf('</head>') + 
  .replace(/<meta name="description" content="[^"]*">/, '<meta name="description" content="Пройди аудит тренировок. Узнай, что уже налажено, что стоит проверить и с чего начать. Отправь результат Дмитрию в Telegram.">')
  .replace(/<meta property="og:title" content="[^"]*">/, '<meta property="og:title" content="MetaSystem · проверь свои тренировки">')
  .replace(/<meta property="og:description" content="[^"]*">/, '<meta property="og:description" content="Ответь на вопросы о тренировках, питании и отдыхе. Получи разбор своих ответов и отправь его тренеру в Telegram.">')
- .replace('</head>', '<style>@media(max-width:600px){.audit-only-hero h1{font-size:36px;line-height:40px;letter-spacing:-1px}}@media(max-width:360px){.audit-only-hero h1{font-size:30px;line-height:36px}}</style></head>')
+ .replace('</head>', `<style>
+.audit-only-page .channel-note{display:flex;flex-direction:column;align-items:center;gap:12px;max-width:480px}
+.audit-only-page .channel-note p{font-size:14px;line-height:20px;color:var(--muted);margin:0}
+.audit-only-page .channel-note .btn{width:auto;font-size:14px;line-height:20px;gap:12px}
+@media(max-width:600px){.audit-only-hero h1{font-size:36px;line-height:40px;letter-spacing:-1px}}
+@media(max-width:360px){.audit-only-hero h1{font-size:30px;line-height:36px}}
+</style></head>`)
  .replace('</head>', '<meta name="robots" content="noindex,follow">\n</head>');
 const brand = source.match(/<a class="brand"[\s\S]*?<\/a>/)[0];
 const privacyStart = source.indexOf('<div class="fine privacy"');
@@ -41,7 +47,7 @@ ${head}
 <main class="wrap" id="main" tabindex="-1">
 <section class="hero lesson-hero audit-only-hero" id="hero" aria-labelledby="hero-title">
 <div class="hero-copy"><p class="eyebrow">Аудит тренировок</p><h1 id="hero-title">Проверь<br>свои тренировки</h1><p class="lead">Ответь на вопросы о тренировках, питании и отдыхе. Покажу, что уже налажено, что стоит проверить и с чего начать.</p></div>
-<div class="audit-entry" id="audit-intro"><button class="btn" type="button" id="start-btn" onclick="startAudit()">Пройди аудит</button></div>
+<div class="audit-entry" id="audit-intro"><button class="btn" type="button" id="start-btn" onclick="startAudit()">Пройди аудит</button><aside class="channel-note" aria-label="Мой Telegram канал"><p>В моём канале рассказываю о тренировках, питании и том, когда менять нагрузку.</p><a class="btn secondary" id="channel-link" href="https://t.me/BodyBal" target="_blank" rel="noopener noreferrer">Подписаться на канал ↗</a></aside></div>
 </section>
 ${privacy}
 ${section('audit')}

@@ -20,15 +20,19 @@ catch { playwright = require(path.join(process.env.USERPROFILE,'.cache/codex-run
   await page.evaluate(()=>document.fonts.ready);
   assert.equal(await page.locator('iframe,video,.system-section,.faq,.outline,.steps,.hero-video').count(),0);
   assert.equal(await page.getByText('Закрытый урок',{exact:true}).count(),0);
+  assert.equal(await page.locator('#channel-link').getAttribute('href'),'https://t.me/BodyBal');
   for (const width of [320,360,390,430,768,1440]) {
    await page.setViewportSize({width,height:844});
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
    const button = await page.locator('#start-btn').boundingBox();
    assert(button.y+button.height<844,`Audit entry below viewport at ${width}`);
+   const channel = await page.locator('#channel-link').boundingBox();
+   assert(channel.y>button.y+button.height && channel.y+channel.height<844,`Channel CTA is not secondary and visible at ${width}`);
    if(width===390||width===1440)await page.screenshot({path:`preview/audit-only-entry-${width}.png`});
   }
   await page.setViewportSize({width:390,height:844});
   await page.locator('#start-btn').click();
+  assert(await page.locator('#channel-link').isHidden(),'Channel promotion should not interrupt the questionnaire');
   await page.locator('#next-btn').click();
   assert.equal(await page.locator('.invalid').count(),2);
   const pick=async(name,value)=>page.locator(`input[name="${name}"][value="${value}"]`).check();
@@ -49,6 +53,7 @@ catch { playwright = require(path.join(process.env.USERPROFILE,'.cache/codex-run
   await page.route('https://www.youtube-nocookie.com/**',route=>route.abort());
   await page.goto('http://127.0.0.1:4173');
   assert.equal(await page.locator('iframe').count(),1);
+  assert.equal(await page.locator('#channel-link').count(),0,'The full version must remain unchanged');
   assert.equal(await page.locator('#start-btn').textContent(),'Продолжить аудит');
   assert.equal(errors.length,0);
   console.log(JSON.stringify({checks:['Отдельная короткая страница без урока и дополнительных разделов','Кнопка аудита видна сразу на шести ширинах','Вопросы, модель, результат и Telegram совпадают с полной версией','Мобильный сценарий от начала до двух кнопок Telegram работает','Черновик доступен в обеих версиях','Полная страница по прежнему адресу содержит урок'],errors},null,2));
