@@ -22,11 +22,11 @@ catch { playwright = require(path.join(process.env.USERPROFILE, '.cache/codex-ru
   const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
   const errors = [], requests = [];
   page.on('pageerror', e => errors.push(e.message));
-  page.on('request', r => {if (/^https?:/.test(r.url()) && !r.url().startsWith('http://127.0.0.1:4173')) requests.push(r.url());});
+  page.on('request', r => {if (r.frame() === page.mainFrame() && /^https?:/.test(r.url()) && !r.url().startsWith('http://127.0.0.1:4173')) requests.push(r.url());});
   await page.goto('http://127.0.0.1:4173');
   await page.evaluate(() => document.fonts.ready);
   assert.ok(await page.evaluate(() => document.fonts.check('16px Manrope')));
-  checks.push('Встроенный Manrope загружен, внешних запросов нет');
+  checks.push('Встроенный Manrope загружен, сама страница не делает внешних запросов; видео загружается в отдельном фрейме YouTube');
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement.className), 'skip-link');
   await page.keyboard.press('Enter');
@@ -108,7 +108,7 @@ catch { playwright = require(path.join(process.env.USERPROFILE, '.cache/codex-ru
   await page.screenshot({path:'preview/mobile-viewport.png'});
   assert.equal(requests.length,0);
   assert.equal(errors.length,0);
-  checks.push('Ошибок JavaScript и внешних сетевых запросов нет');
+  checks.push('Ошибок JavaScript и внешних запросов основной страницы нет; плеер YouTube изолирован во фрейме');
   fs.writeFileSync('design-verification-results.json', JSON.stringify({checks,errors,externalRequests:requests},null,2));
   console.log(JSON.stringify({checks,errors,externalRequests:requests},null,2));
   await browser.close();

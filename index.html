@@ -45,6 +45,11 @@ header{position:sticky;top:16px;z-index:20;margin:16px auto 0;width:min(1280px,1
 .ring-light{opacity:0;animation:ring-light-travel 8s cubic-bezier(.22,1,.36,1) infinite}
 @keyframes ring-light-travel{0%,2.5%,100%{opacity:0}0.65%{opacity:.85}1.2%{opacity:.65}}
 @media(prefers-reduced-motion:reduce){.ring-light{animation:none!important;opacity:0!important}}
+/* The YouTube lesson is the only external content on the page. */
+.hero-video{aspect-ratio:auto;min-height:0;padding:16px;gap:12px}
+.lesson-player{position:relative;width:100%;aspect-ratio:16/9;min-height:200px;background:#000000}
+.lesson-player iframe{position:absolute;inset:0;display:block;width:100%;height:100%;border:0}
+.video-fallback{font-size:12px;line-height:16px;color:var(--muted)}
 </style>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23181818'/%3E%3Cpath d='M12 47V17l20 21 20-21v30M12 17l20 21 20-21' fill='none' stroke='%23c6e66b' stroke-width='5'/%3E%3C/svg%3E">
 <meta property="og:type" content="website">
@@ -58,7 +63,7 @@ header{position:sticky;top:16px;z-index:20;margin:16px auto 0;width:min(1280px,1
 <main class="wrap" id="main" tabindex="-1">
 <section class="hero lesson-hero" id="hero" aria-labelledby="hero-title">
 <div class="hero-copy"><p class="eyebrow">Закрытый видеоурок</p><h1 id="hero-title">От усилий<br>к системе.</h1><p class="lead">Разберись, как связаны тренировки, питание и восстановление — и какие данные помогают принимать решения.</p><div class="hero-actions"><button class="btn secondary" type="button" onclick="startAudit()">Проверить свою систему <span aria-hidden="true">↗</span></button><span class="hero-time"><strong>Мини-аудит</strong><br>8 вопросов · около 3 минут</span></div><p class="hero-note">Ответы останутся в этом браузере.</p></div>
-<div class="video-slot hero-video" id="video-slot" aria-label="Видеоурок: готовится к публикации"><span class="video-label">01 / ЗАКРЫТЫЙ ВИДЕОУРОК</span><div class="video-art" aria-hidden="true"><span class="video-art-mark">M</span><span class="video-art-line"></span></div><div class="video-info"><span class="video-status">СКОРО ВИДЕОУРОК</span><strong>От усилий к системе</strong><p>Видео готовится к публикации.<br>А пока можно пройти мини-аудит.</p></div></div>
+<div class="video-slot hero-video" id="video-slot" aria-label="Закрытый видеоурок"><span class="video-label">01 / ЗАКРЫТЫЙ ВИДЕОУРОК</span><div class="lesson-player"><iframe src="https://www.youtube-nocookie.com/embed/A00j39bp0PU?rel=0&amp;playsinline=1&amp;hl=ru" title="Закрытый урок MetaSystem — От усилий к системе" width="640" height="360" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div><a class="video-fallback" href="https://youtu.be/A00j39bp0PU" target="_blank" rel="noopener noreferrer">Если видео не открывается, посмотри на YouTube ↗</a></div>
 </section>
 <div class="steps" aria-label="Как это работает"><div><b>01</b><span><strong>Разберись в процессе</strong><small>Короткий закрытый урок</small></span></div><div><b>02</b><span><strong>Проверь свою систему</strong><small>8 вопросов о тренировках</small></span></div><div><b>03</b><span><strong>Получи следующий шаг</strong><small>Персональная карта и разбор</small></span></div></div>
 <section class="system-section" id="lesson" aria-labelledby="system-title"><div class="system-copy"><p class="eyebrow">О чём урок</p><h2 id="system-title">Проверь процесс,<br>а не свою силу воли</h2><p>Нагрузка, питание, восстановление: какие данные нужны, чтобы перестать гадать и выбрать следующий шаг.</p><p class="system-caption">Всё начинается с обратной связи</p></div><aside class="system-card" aria-label="Цикл MetaSystem: нагрузка, данные, анализ, корректировка">
@@ -86,7 +91,7 @@ header{position:sticky;top:16px;z-index:20;margin:16px auto 0;width:min(1280px,1
 <section class="faq" aria-labelledby="faq-title"><div><p class="eyebrow">Перед началом</p><h2 id="faq-title">Что стоит знать</h2></div><div class="faq-list">
 <article><h3>Для кого этот аудит?</h3><p>Для людей с опытом тренировок и освоенной техникой, которые хотят разобраться, как устроен их процесс.</p></article>
 <article><h3>Что будет в результате?</h3><p>Карта того, что уже организовано, что требует проверки, и один следующий шаг на основе твоих ответов.</p></article>
-<article><h3>Нужно сначала смотреть урок?</h3><p>Нет. Видео готовится к публикации. Аудит уже работает, и его можно пройти отдельно.</p></article>
+<article><h3>Нужно сначала смотреть урок?</h3><p>Сначала посмотри урок в начале страницы, затем пройди мини-аудит. Если уже смотрел видео, переходи сразу к вопросам.</p></article>
 <article><h3>Это готовая программа тренировок?</h3><p>Нет. Полная программа, индивидуальные расчёты и регулярные корректировки доступны в рамках ведения.</p></article>
 <article><h3>Кто увидит мои ответы?</h3><p>Ответы сохраняются только в этом браузере. После аудита ты сам можешь скопировать результат и отправить Дмитрию.</p></article>
 <article><h3>Можно вернуться к заполнению?</h3><p>Да, в том же браузере. Черновик сохраняется автоматически, если браузер разрешает локальное хранение.</p></article>
