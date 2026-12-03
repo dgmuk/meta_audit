@@ -1,6 +1,5 @@
 {$DOMAIN} {
     # Access logs intentionally disabled: /go contains bearer attribution tokens.
     reverse_proxy app:8000
-    header Referrer-Policy no-referrer
     header X-Content-Type-Options nosniff
 }

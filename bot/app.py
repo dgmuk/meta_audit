@@ -67,7 +67,10 @@ async def guard(request,call_next):
         if len(body)>65536: return JSONResponse({'detail':'Запрос слишком большой'},status_code=413)
     response=await call_next(request)
     response.headers['Cache-Control']='no-store'
-    response.headers['Referrer-Policy']='no-referrer'
+    # Chrome sends Origin: null for HTML form POSTs under no-referrer.
+    # Preserve same-origin form authentication; never disclose a token-bearing
+    # legacy /go URL as a referrer, including for redirects to our own domain.
+    response.headers['Referrer-Policy']='no-referrer' if request.url.path.startswith('/go/') else 'same-origin'
     response.headers['X-Content-Type-Options']='nosniff'
     response.headers['X-Frame-Options']='DENY'
     return response
