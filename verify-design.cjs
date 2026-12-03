@@ -10,10 +10,10 @@ catch { playwright = require(path.join(process.env.USERPROFILE, '.cache/codex-ru
   const source = fs.readFileSync('index.html', 'utf8');
   const before = fs.readFileSync('preview/before.html', 'utf8');
   const slice = (text, start, end) => text.slice(text.indexOf(start), text.indexOf(end));
-  assert.equal(slice(source, 'const CONFIG=', 'function model(a)'), slice(before, 'const CONFIG=', 'function model(a)'));
+  assert.equal(slice(source, 'const QUESTIONS=', 'function model(a)'), slice(before, 'const QUESTIONS=', 'function model(a)'));
   assert.equal(slice(source, 'function model(a)', 'function escapeHTML'), slice(before, 'function model(a)', 'function escapeHTML'));
   assert.equal(slice(source, 'function messageFor(', 'function listInto('), slice(before, 'function messageFor(', 'function listInto('));
-  checks.push('Исходные вопросы, модель результата, текст для тренера и конфигурация сохранены дословно');
+  checks.push('Исходные вопросы, модель результата и текст для тренера сохранены дословно');
   const skill = fs.readFileSync('skills/landing-page-design/SKILL.md', 'utf8');
   assert.ok(fs.readFileSync('AGENTS.md', 'utf8').includes(skill));
   checks.push('Полный SKILL.md содержится в AGENTS.md без изменений');
@@ -79,7 +79,7 @@ catch { playwright = require(path.join(process.env.USERPROFILE, '.cache/codex-ru
   await page.screenshot({path:'preview/desktop-final.png',fullPage:true});
   checks.push('Анимация появления открывает все разделы при обычной настройке движения');
 
-  await page.getByRole('button',{name:'Проверить свою систему'}).click();
+  await page.getByRole('button',{name:'Пройди аудит',exact:true}).click();
   for (const width of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({width,height:900});
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Audit overflow at ${width}`);
