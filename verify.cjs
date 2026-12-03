@@ -60,7 +60,7 @@ const {pathToFileURL} = require('url');
  await pick('period','short');
  await page.getByRole('button',{name:'04 · Восстановление'}).click();
  await page.getByRole('button',{name:'Получить результат'}).click();
- assert((await page.locator('#next-step').textContent()).includes('рабочих подходов'),'При цели сила и только весе тела приоритет — записи силовых');
+ assert((await page.locator('#next-step-details').textContent()).includes('рабочих подходов'),'При цели сила и только весе тела приоритет — записи силовых');
  await page.reload();
  assert(await page.locator('#start-btn').textContent()==='Продолжить аудит','Черновик восстанавливается');
  await page.getByRole('button',{name:'Продолжить аудит',exact:true}).click();

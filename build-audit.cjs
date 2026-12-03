@@ -17,6 +17,10 @@ function section(id) {
 
 const head = source.slice(source.indexOf('<head>'), source.indexOf('</head>') + 7)
  .replace(/<title>[^<]*<\/title>/, '<title>MetaSystem · аудит тренировок</title>')
+ .replace(/<meta name="description" content="[^"]*">/, '<meta name="description" content="Пройди аудит тренировок. Узнай, что уже налажено, что стоит проверить и с чего начать. Отправь результат Дмитрию в Telegram.">')
+ .replace(/<meta property="og:title" content="[^"]*">/, '<meta property="og:title" content="MetaSystem · проверь свои тренировки">')
+ .replace(/<meta property="og:description" content="[^"]*">/, '<meta property="og:description" content="Ответь на вопросы о тренировках, питании и отдыхе. Получи разбор своих ответов и отправь его тренеру в Telegram.">')
+ .replace('</head>', '<style>@media(max-width:600px){.audit-only-hero h1{font-size:36px;line-height:40px;letter-spacing:-1px}}@media(max-width:360px){.audit-only-hero h1{font-size:30px;line-height:36px}}</style></head>')
  .replace('</head>', '<meta name="robots" content="noindex,follow">\n</head>');
 const brand = source.match(/<a class="brand"[\s\S]*?<\/a>/)[0];
 const privacyStart = source.indexOf('<div class="fine privacy"');
@@ -36,7 +40,7 @@ ${head}
 <header><div class="wrap header-inner">${brand}</div></header>
 <main class="wrap" id="main" tabindex="-1">
 <section class="hero lesson-hero audit-only-hero" id="hero" aria-labelledby="hero-title">
-<div class="hero-copy"><p class="eyebrow">Аудит тренировок</p><h1 id="hero-title">У твоего прогресса<br>есть система?</h1><p class="lead">Проверь, как связаны нагрузка, питание и восстановление. Получи карту своей системы и один следующий шаг.</p></div>
+<div class="hero-copy"><p class="eyebrow">Аудит тренировок</p><h1 id="hero-title">Проверь<br>свои тренировки</h1><p class="lead">Ответь на вопросы о тренировках, питании и отдыхе. Покажу, что уже налажено, что стоит проверить и с чего начать.</p></div>
 <div class="audit-entry" id="audit-intro"><button class="btn" type="button" id="start-btn" onclick="startAudit()">Пройди аудит</button></div>
 </section>
 ${privacy}

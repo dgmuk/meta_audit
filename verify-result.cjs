@@ -34,7 +34,7 @@ catch { playwright = require(path.join(process.env.USERPROFILE, '.cache/codex-ru
    assert.equal(await page.locator('#check-list>li').count(), Math.max(1, expected.check.length));
    if (expected.good.length) assert.deepEqual(await page.locator('#good-details-list li').allTextContents(), expected.good);
    if (expected.check.length) assert.deepEqual(await page.locator('#check-details-list li').allTextContents(), expected.check);
-   assert.equal((await page.locator('#next-step').innerText()).replace(/\s+/g,' ').trim(), expected.next);
+   assert.equal((await page.locator('#next-step-details p').allTextContents()).join(' '), expected.next);
    const links = await page.locator('[data-telegram-result]').evaluateAll(els => els.map(el => el.href));
    assert.equal(links.length, 2);
    assert.equal(links[0], links[1]);
@@ -54,7 +54,7 @@ catch { playwright = require(path.join(process.env.USERPROFILE, '.cache/codex-ru
    if (name==='mixed') await page.locator('.result-grid').screenshot({path:'preview/result-insights-mobile.png'});
    await page.locator('.handoff').scrollIntoViewIfNeeded();
    if (name==='mixed') await page.screenshot({path:'preview/result-handoff-mobile.png'});
-   if (name==='starting') assert((await page.locator('#result-takeaway').textContent()).includes('Начни с обратной связи'));
+   if (name==='starting') assert((await page.locator('#result-takeaway').textContent()).includes('Пока мало информации'));
   }
   const coverage = await page.evaluate(() => {
    let count=0;
