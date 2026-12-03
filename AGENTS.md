@@ -2,6 +2,10 @@
 
 This is an existing, autonomous Russian training audit, not a new product. Preserve its purpose, questionnaire, result model, local-only storage, privacy wording, and Telegram destination. Keep index.html self-contained, with no runtime dependencies or network requests. The user's request is to improve UX/UI without changing the essence of the project. Do not invent testimonials, results, medical claims, guarantees, pricing, or legal terms. Apply the imported design skill below within these constraints. Existing established terms such as «мини-аудит» may remain.
 
+## Audit-only version
+
+The full lesson page remains at index.html. The audit-only page at audit/index.html is generated from it with `node build-audit.cjs`; do not edit the generated page manually. After changing shared audit logic, result presentation, Telegram links or styles in index.html, regenerate the audit-only page and run `node verify-audit.cjs` with the local server on port 4173. Both pages are self-contained; the audit-only page makes no external requests.
+
 ## Imported landing-page-design skill
 
 Source: https://github.com/elayadesign/ai-design-skills/tree/main/skills/landing-page-design
