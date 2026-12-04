@@ -1,7 +1,32 @@
-{% extends 'base.html' %}{% block content %}<h1>Отправить результат Дмитрию</h1><p>В Telegram мы проверяем твой аккаунт и показываем только твой последний переданный отчёт. В обычном браузере доступен результат, сохранённый в этом браузере.</p><textarea id="report" readonly aria-label="Текст результата"></textarea><p id="status" role="status">Проверяем доступ к результату…</p><button id="copy" disabled>Скопировать результат</button><a class="button" id="dm" href="{{ trainer }}">Открыть личку Дмитрия</a><p>Вставь текст в переписку и нажми «Отправить».</p><p><a id="short-dm" href="{{ trainer }}" target="_blank" rel="noopener noreferrer">Не открылся Telegram? Открыть короткую ссылку на чат</a></p><a href="/audit/">Пройти аудит</a><script src="https://telegram.org/js/telegram-web-app.js"></script><script>
+{% extends 'base.html' %}
+{% block body_class %}result-page{% endblock %}
+{% block navigation %}{% endblock %}
+{% block content %}
+<div class="result-shell">
+  <header class="result-heading">
+    <h1>Отправить результат</h1>
+    <p>Скопируй отчёт и открой переписку с Дмитрием.</p>
+  </header>
+  <div class="result-report">
+    <label for="report">Текст результата</label>
+    <textarea id="report" rows="8" readonly aria-label="Текст результата" spellcheck="false"></textarea>
+  </div>
+  <p id="status" class="result-status" role="status" aria-live="polite">Проверяем доступ к результату…</p>
+  <div class="result-actions" aria-label="Отправка результата">
+    <button id="copy" disabled>Скопировать результат</button>
+    <a class="button result-open-chat" id="dm" href="{{ trainer }}">Открыть личку Дмитрия</a>
+  </div>
+  <p class="result-instruction">Вставь текст в переписку и нажми «Отправить».</p>
+  <div class="result-links">
+    <a id="short-dm" href="{{ trainer }}" target="_blank" rel="noopener noreferrer">Не открылся Telegram? Открыть чат</a>
+    <a href="/audit/">Вернуться к аудиту</a>
+  </div>
+  <details class="result-access"><summary>Где доступен отчёт</summary><p>Отчёт доступен в исходном браузере или из Telegram, если аккаунт подтверждён при передаче. Ссылка сама по себе не открывает старые отчёты.</p></details>
+</div>
+<script src="https://telegram.org/js/telegram-web-app.js"></script><script>
 const trainer={{ trainer|tojson }},status=document.getElementById('status');let text={{ message|tojson }};
 try{if(!text)text=localStorage.getItem('ms_last_message')||''}catch{}
-function display(){document.getElementById('report').value=text;document.getElementById('copy').disabled=!text;if(text){document.getElementById('dm').href='tg://resolve?domain='+encodeURIComponent(new URL(trainer).pathname.slice(1))+'&text='+encodeURIComponent(text);status.textContent='Результат готов. Скопируй его и открой личку Дмитрия.'}else status.textContent='В этом браузере нет результата. Открой кнопку из сообщения бота в Telegram или пройди аудит.'}
+function display(){const reportField=document.getElementById('report');reportField.value=text;reportField.scrollTop=0;reportField.scrollLeft=0;reportField.setSelectionRange(0,0);document.getElementById('copy').disabled=!text;if(text){document.getElementById('dm').href='tg://resolve?domain='+encodeURIComponent(new URL(trainer).pathname.slice(1))+'&text='+encodeURIComponent(text);status.textContent='Результат готов. Скопируй его и открой личку Дмитрия.'}else status.textContent='В этом браузере нет результата. Открой кнопку из сообщения бота в Telegram или пройди аудит.'}
 document.getElementById('copy').onclick=async()=>{try{await navigator.clipboard.writeText(text);status.textContent='Скопировано. Вставь текст в Telegram.'}catch{document.getElementById('report').focus();document.getElementById('report').select();status.textContent='Скопируй выделенный текст вручную.'}};
 document.querySelectorAll('#dm,#short-dm').forEach(link=>link.addEventListener('click',()=>fetch(window.Telegram?.WebApp?.initData?'/api/telegram-event':'/api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(window.Telegram?.WebApp?.initData?{kind:'dm_clicked',init_data:window.Telegram.WebApp.initData,test:new URLSearchParams(location.search).get('test')==='1'}:{kind:'dm_clicked'}),keepalive:true}).catch(()=>{})));
 display();(async()=>{const raw=window.Telegram?.WebApp?.initData;if(!raw)return;window.Telegram.WebApp.ready();try{const r=await fetch('/api/report-for-telegram',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init_data:raw,test:new URLSearchParams(location.search).get("test")==="1"})});if(!r.ok)throw Error();const data=await r.json();text=data.message;display();if(data.is_test)status.textContent="Тестовый отчёт. Эти ответы не относятся к твоим реальным тренировкам."}catch{status.textContent='Не удалось подтвердить доступ. Закрой окно и снова открой кнопку в боте. Можно использовать результат из исходного браузера.'}})();

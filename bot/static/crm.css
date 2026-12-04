@@ -4,3 +4,22 @@
 
 /* Compact operational dashboard. Keep readable type and ordinary touch targets. */
 main{max-width:1280px;padding-top:24px}h1{font-size:30px;line-height:36px}h2{font-size:20px;line-height:28px}section,article,details{padding:16px;margin:12px 0}.analytics-heading{gap:16px}.analytics-heading h1{margin:4px 0 8px}.analytics-heading p{margin:8px 0}.analytics-notice{margin:16px 0;padding:12px 16px}.analytics-filters{margin:12px 0;gap:12px}.analytics-filters label{margin:0}.analytics-filters input,.analytics-filters select{padding:8px 12px}.analytics-kpis{gap:12px}.analytics-kpis article{padding:16px}.analytics-kpis p{margin:0 0 8px;font-size:14px;line-height:20px}.big-number{font-size:30px;line-height:36px;margin-bottom:4px}.funnel-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}.funnel-row{padding:8px 12px;font-size:14px;line-height:20px}.funnel-row strong{font-size:16px;line-height:24px}.message-analytics{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.message-analytics article{padding:16px}.message-analytics header p{font-size:12px;line-height:16px;margin:0 0 4px}.message-analytics h3{font-size:18px;line-height:28px;margin:4px 0 12px}.sent-count{font-size:30px;line-height:36px}.message-analytics article>p{font-size:12px;line-height:16px;margin:4px 0 12px}.delivery-states{margin:12px 0;gap:4px}.delivery-states dt,.delivery-states dd{font-size:12px;line-height:16px}.message-analytics h4{margin:12px 0 8px;font-size:14px;line-height:20px}.metric-row{padding:8px;margin-bottom:4px;font-size:14px;line-height:20px}.step-losses{margin-top:12px;gap:8px;font-size:12px;line-height:16px}th,td{padding:8px 12px}.cards article{padding:16px}.cards h2{font-size:18px;line-height:28px;margin:0 0 8px}.cards p{font-size:14px;line-height:20px;margin:8px 0}.settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.settings-grid details{margin:0}.settings-grid textarea{min-height:160px}.settings-grid input,.settings-grid select{max-width:100%}.settings-toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center}@media(max-width:1050px){.message-analytics{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){main{padding:16px}h1{font-size:24px;line-height:32px}.funnel-list{grid-template-columns:1fr}.message-analytics,.settings-grid{grid-template-columns:1fr}.analytics-kpis article{padding:12px}.big-number{font-size:24px;line-height:32px}.message-analytics article{padding:12px}}
+
+/* Standalone Telegram result view: no compact CRM layout rules here. */
+.result-page main{width:100%;max-width:680px;margin:0 auto;padding:24px 16px;padding-bottom:max(24px,env(safe-area-inset-bottom,0px),var(--tg-content-safe-area-inset-bottom,0px))}
+.result-shell{display:grid;gap:16px;min-width:0}
+.result-heading{display:grid;gap:8px;margin:0}
+.result-heading h1{font-size:30px;line-height:36px;font-weight:600;margin:0;overflow-wrap:anywhere}
+.result-heading p{font-size:16px;line-height:24px;color:#b8b8b8;margin:0}
+.result-report{display:grid;gap:8px;min-width:0}
+.result-report label{margin:0;font-size:14px;line-height:20px;font-weight:600}
+.result-page #report{display:block;width:100%;max-width:none;min-height:160px;height:192px;height:clamp(160px,32svh,256px);max-height:256px;margin:0;padding:12px;border:1px solid #555;border-radius:8px;background:#1f1f1f;color:#eee;font:400 14px/20px Manrope,sans-serif;resize:none;overflow:auto;overscroll-behavior:contain}
+.result-status{margin:0;min-height:20px;font-size:14px;line-height:20px;color:#b8b8b8;overflow-wrap:anywhere}
+.result-actions{display:grid;grid-template-columns:1fr;gap:12px;min-width:0}
+.result-actions button,.result-actions .button{display:flex;align-items:center;justify-content:center;min-height:48px;width:100%;max-width:100%;margin:0;padding:8px 12px;text-align:center;white-space:normal;text-wrap:balance;font-size:16px;line-height:24px}
+.result-actions .result-open-chat{background:#272727;color:#c6e66b;border:1px solid #555}
+.result-instruction{margin:0;color:#b8b8b8;font-size:14px;line-height:20px}
+.result-links{display:grid;gap:12px;font-size:14px;line-height:20px;overflow-wrap:anywhere}
+.result-access{margin:8px 0 0;padding:12px;border-radius:8px;background:#1f1f1f;font-size:14px;line-height:20px}
+.result-access p{margin:12px 0 0;color:#b8b8b8;font-size:14px;line-height:20px}
+@media(max-width:600px){.result-page main{padding-top:16px}.result-heading h1{font-size:24px;line-height:32px}}
