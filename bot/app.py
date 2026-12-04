@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from aiogram.types import Update as TelegramUpdate
 from . import config
 from .db import Session, Lead, WebSession, Link, Event, AuditReport, Job, Enrollment, Conversation, Note, Setting, AdminSession, RateLimit, Deletion, EntryClick, now
-from .service import settings, digest, event, pause, enqueue, handle_update, resume
+from .service import settings, digest, event, pause, enqueue, handle_update, resume,source_for
 from .audit_model import calculate
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -186,7 +186,7 @@ def go(token:str,request:Request):
         return response
 
 @app.get('/b/{tag}')
-def bot_entry(tag:str,request:Request):
+def bot_entry(tag:str,request:Request,via:str=''):
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',tag): raise HTTPException(404)
     if not config.BOT_USERNAME: raise HTTPException(503,'Ссылка бота пока не настроена')
     with Session.begin() as db:
@@ -194,10 +194,30 @@ def bot_entry(tag:str,request:Request):
         cfg=settings(db)
         cookie=request.cookies.get('ms_entry','')
         if not re.fullmatch(r'[A-Za-z0-9_-]{43}',cookie):cookie=secrets.token_urlsafe(32)
-        db.add(EntryClick(session_hash=digest(cookie),source=cfg['sources'].get(tag,'unknown')))
+        db.add(EntryClick(session_hash=digest(cookie),source=source_for(cfg,tag),stage='page_click' if via=='page' else 'direct'))
         response=RedirectResponse('https://t.me/'+config.BOT_USERNAME.lstrip('@')+'?start='+tag,303)
         response.set_cookie('ms_entry',cookie,max_age=21600,httponly=True,secure=config.SECURE,samesite='lax')
         return response
+
+@app.get('/entry/{tag}',response_class=HTMLResponse)
+def entry_page(tag:str,request:Request):
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',tag):raise HTTPException(404)
+    cookie=request.cookies.get('ms_entry','')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{43}',cookie):cookie=secrets.token_urlsafe(32)
+    response=templates.TemplateResponse(request=request,name='entry.html',context={'tag':tag,'button_url':'/b/'+tag+'?via=page'})
+    response.set_cookie('ms_entry',cookie,max_age=21600,httponly=True,secure=config.SECURE,samesite='lax')
+    return response
+
+@app.post('/api/entry-view')
+async def entry_view(request:Request):
+    origin(request);data=await request.json();tag=data.get('tag') if isinstance(data,dict) else None
+    if not isinstance(tag,str) or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}',tag):raise HTTPException(422)
+    cookie=request.cookies.get('ms_entry','')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{43}',cookie):raise HTTPException(401)
+    with Session.begin() as db:
+        rate(db,'entry-view:'+request.client.host,60)
+        db.add(EntryClick(session_hash=digest(cookie),source=source_for(settings(db),tag),stage='page_view'))
+    return {'ok':True}
 
 @app.post('/api/events')
 async def events(request:Request):
@@ -378,7 +398,7 @@ def analytics_page(request:Request,source:str='',since:str='',until:str=''):
         except ValueError:raise HTTPException(422,'Проверь даты периода')
         cfg=settings(db)
         from .runtime import mode
-        return templates.TemplateResponse(request=request,name='analytics.html',context={'data':data,'source':source,'since':since,'until':until,'csrf':auth.csrf,'mode':mode(db),'welcome_only':config.TEST_WELCOME_ONLY,'entry_url':config.BASE_URL+'/b/ig_bio','messages':cfg['messages']})
+        return templates.TemplateResponse(request=request,name='analytics.html',context={'data':data,'source':source,'since':since,'until':until,'csrf':auth.csrf,'mode':mode(db),'welcome_only':config.TEST_WELCOME_ONLY,'entry_url':config.BASE_URL+'/b/ig_bio','invitation_url':config.BASE_URL+'/entry/ig_bio_page','messages':cfg['messages']})
 
 @app.get('/crm/leads',response_class=HTMLResponse)
 def crm(request:Request,q:str='',source:str='',status:str='',completed:str='',contact:str='',since:str='',until:str='',metric:str='',step:str=''):

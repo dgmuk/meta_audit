@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}Урок «От усилий к системе» · MetaSystem{% endblock %}
+{% block extra_head %}<meta name="description" content="Урок Дмитрия Мухина о тренировках, питании и восстановлении. Получи доступ и мини-аудит в Telegram.">{% endblock %}
+{% block body_class %}entry-page{% endblock %}
+{% block navigation %}{% endblock %}
+{% block content %}
+<div class="entry-shell">
+  <p class="entry-brand">MetaSystem <span>· Дмитрий Мухин</span></p>
+  <header class="entry-heading"><p class="entry-eyebrow">Закрытый видеоурок</p><h1>От усилий<br>к системе</h1><p class="entry-lead">Тренируешься, а желаемых изменений не видишь?</p></header>
+  <p class="entry-description">В уроке разбираю, на что смотреть в тренировках, питании и восстановлении. Под видео — мини-аудит из 8 вопросов.</p>
+  <div class="entry-access"><strong>Доступ выдаёт Telegram-бот</strong><p>Запусти его — он пришлёт ссылку на урок и аудит.</p></div>
+  <div class="entry-action"><a class="button" id="entry-cta" href="{{ button_url }}">Получить урок в Telegram</a><p>Подписка на канал необязательна.</p></div>
+  <footer><a href="/privacy">Как сохраняются данные</a></footer>
+</div>
+<script>(()=>{let recorded=false;function record(){if(recorded||document.visibilityState!=='visible')return;recorded=true;fetch('/api/entry-view',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({tag:{{ tag|tojson }}}),keepalive:true}).catch(()=>{})}record();document.addEventListener('visibilitychange',record)})();</script>
+{% endblock %}

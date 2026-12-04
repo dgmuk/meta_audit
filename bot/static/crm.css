@@ -23,3 +23,15 @@ main{max-width:1280px;padding-top:24px}h1{font-size:30px;line-height:36px}h2{fon
 .result-access{margin:8px 0 0;padding:12px;border-radius:8px;background:#1f1f1f;font-size:14px;line-height:20px}
 .result-access p{margin:12px 0 0;color:#b8b8b8;font-size:14px;line-height:20px}
 @media(max-width:600px){.result-page main{padding-top:16px}.result-heading h1{font-size:24px;line-height:32px}}
+
+/* Single-screen invitation before Telegram; the existing direct entry is separate. */
+.entry-page main{width:100%;max-width:560px;min-height:100svh;padding:24px 16px;display:grid;align-content:center}
+.entry-shell{display:grid;gap:16px;min-width:0}
+.entry-brand{margin:0;color:#c6e66b;font-size:14px;line-height:20px;font-weight:600}.entry-brand span{color:#aaa;font-weight:400}
+.entry-heading{display:grid;gap:12px}.entry-eyebrow{margin:0;color:#aaa;font-size:12px;line-height:16px}
+.entry-heading h1{margin:0;font-size:48px;line-height:1;font-weight:600;max-width:680px;color:#fff}
+@supports(background-clip:text){.entry-heading h1{background-image:linear-gradient(to right,#fff,#9b9b9b);background-clip:text;-webkit-background-clip:text;color:transparent}}
+.entry-lead{margin:0;max-width:680px;font-size:18px;line-height:28px}.entry-description{margin:0;color:#b8b8b8;font-size:14px;line-height:20px}
+.entry-access{padding:16px;border:1px solid #444;border-radius:16px;background:#272727;display:grid;gap:8px}.entry-access strong{font-size:16px;line-height:24px;font-weight:600}.entry-access p{margin:0;color:#b8b8b8;font-size:14px;line-height:20px}
+.entry-action{display:grid;gap:8px}.entry-action .button{display:flex;align-items:center;justify-content:center;min-height:48px;width:100%;text-align:center;white-space:normal}.entry-action p{margin:0;color:#aaa;font-size:12px;line-height:16px}.entry-page footer{font-size:12px;line-height:16px}.entry-page footer a{color:#aaa}
+@media(max-width:600px){.entry-page main{padding-top:16px;padding-bottom:max(16px,env(safe-area-inset-bottom,0px))}.entry-heading h1{font-size:36px;line-height:40px}}

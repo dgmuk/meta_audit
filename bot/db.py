@@ -143,4 +143,5 @@ class EntryClick(Base):
     id: Mapped[str] = mapped_column(String(36),primary_key=True,default=uid)
     session_hash: Mapped[str] = mapped_column(String(64),index=True)
     source: Mapped[str] = mapped_column(String(64))
+    stage: Mapped[str] = mapped_column(String(16),default='direct')
     created_at: Mapped[datetime] = mapped_column(DateTime,default=now,index=True)

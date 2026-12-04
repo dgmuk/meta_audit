@@ -65,12 +65,16 @@ def report(db,source='',since='',until=''):
     if lower:entries=entries.where(EntryClick.created_at>=lower)
     if upper:entries=entries.where(EntryClick.created_at<upper)
     entry_sub=entries.subquery()
-    entry_total,entry_unique=db.execute(select(func.count(),func.count(func.distinct(entry_sub.c.session_hash)))).one()
-    sources=list(db.scalars(select(Lead.source).where(Lead.path=='bot').distinct().order_by(Lead.source)))
+    entry_total,entry_unique=db.execute(select(func.count(),func.count(func.distinct(entry_sub.c.session_hash))).where(entry_sub.c.stage.in_(['direct','page_click']))).one()
+    stages={stage:(total,unique) for stage,total,unique in db.execute(select(entry_sub.c.stage,func.count(),func.count(func.distinct(entry_sub.c.session_hash))).group_by(entry_sub.c.stage))}
+    page_views,page_unique=stages.get('page_view',(0,0));page_clicks,page_click_unique=stages.get('page_click',(0,0))
+    sources=sorted(set(db.scalars(select(Lead.source).where(Lead.path=='bot').distinct()))|set(db.scalars(select(EntryClick.source).distinct())))
     losses_rows=[{'label':('До первого сообщения' if key=='0' else 'Шаг не зафиксирован' if key is None else 'После сообщения '+key),
                   'stops':losses.get(('reminders_disabled',key),0),'blocks':losses.get(('bot_blocked',key),0),
                   'unavailable':losses.get(('bot_unavailable',key),0)} for key in ('0',*STEPS,None)]
     return {'total':total,'sources':sources,'rows':rows,'entry_total':entry_total,'entry_unique':entry_unique,
+      'page_views':page_views,'page_unique':page_unique,'page_clicks':page_clicks,'page_click_unique':page_click_unique,
+      'page_rate':round(100*page_click_unique/page_unique,1) if page_unique and page_click_unique<=page_unique else None,
       'stops':counts.get('reminders_disabled',0),'blocks':counts.get('bot_blocked',0),
       'unavailable':counts.get('bot_unavailable',0),
       'stopped_now':db.scalar(select(func.count()).select_from(Lead).where(Lead.id.in_(ids),Lead.stopped.is_(True))),

@@ -119,6 +119,10 @@ def verify_restore():
                 expected=[r for r in snapshot['tables'].get(table.name,[]) if r.get('lead_id') not in removed and not(table.name=='leads' and r.get('id') in removed)]
                 expected=json.loads(json.dumps(expected))
                 for row in expected:
+                    for column in table.columns:
+                        if column.name not in row:
+                            if column.default is not None and column.default.is_scalar:row[column.name]=column.default.arg
+                            elif column.nullable:row[column.name]=None
                     if table.name=='scheduled_messages' and row['state'] in ('pending','sending'):row.update(state='uncertain',error='restored_backup')
                     if table.name=='settings' and row['id']=='campaign':row['value']={**row['value'],'enabled':False,'test_accounts_verified':False}
                     if table.name=='settings' and row['id']=='runtime':row['value']={'live_enabled':False}

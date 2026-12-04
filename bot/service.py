@@ -9,6 +9,12 @@ from .config import BASE_URL, STOP_STATUSES, SERVERLESS_MODE
 
 def digest(value): return hashlib.sha256(value.encode()).hexdigest()
 
+def source_for(cfg,tag):
+    if not isinstance(tag,str) or len(tag)>64:return 'unknown'
+    if tag in cfg['sources']:return cfg['sources'][tag]
+    if tag.endswith('_page') and tag[:-5] in cfg['sources']:return tag
+    return 'unknown'
+
 def settings(db):
     row = db.get(Setting, 'campaign')
     if not row:
@@ -87,7 +93,7 @@ def handle_update(db, payload):
     if not lead:
         if command != '/start': return
         tag = text.split(' ',1)[1] if ' ' in text else ''
-        lead = Lead(telegram_user_id=user['id'], chat_id=msg['chat']['id'], source=cfg['sources'].get(tag,'unknown'), path='bot')
+        lead = Lead(telegram_user_id=user['id'], chat_id=msg['chat']['id'], source=source_for(cfg,tag), path='bot')
         db.add(lead); db.flush()
         enrollment = Enrollment(lead_id=lead.id); db.add(enrollment); db.flush()
         for key, step in cfg['messages'].items():
