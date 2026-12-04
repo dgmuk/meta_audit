@@ -26,8 +26,22 @@
 <script src="https://telegram.org/js/telegram-web-app.js"></script><script>
 const trainer={{ trainer|tojson }},status=document.getElementById('status');let text={{ message|tojson }};
 try{if(!text)text=localStorage.getItem('ms_last_message')||''}catch{}
-function display(){const reportField=document.getElementById('report');reportField.value=text;reportField.scrollTop=0;reportField.scrollLeft=0;reportField.setSelectionRange(0,0);document.getElementById('copy').disabled=!text;if(text){document.getElementById('dm').href='tg://resolve?domain='+encodeURIComponent(new URL(trainer).pathname.slice(1))+'&text='+encodeURIComponent(text);status.textContent='Результат готов. Скопируй его и открой личку Дмитрия.'}else status.textContent='В этом браузере нет результата. Открой кнопку из сообщения бота в Telegram или пройди аудит.'}
+function miniApp(){const app=window.Telegram?.WebApp;return app?.initData&&typeof app.openTelegramLink==='function'?app:null}
+function display(){const reportField=document.getElementById('report');reportField.value=text;reportField.scrollTop=0;reportField.scrollLeft=0;reportField.setSelectionRange(0,0);document.getElementById('copy').disabled=!text;if(text){document.getElementById('dm').href=miniApp()?trainer:'tg://resolve?domain='+encodeURIComponent(new URL(trainer).pathname.slice(1))+'&text='+encodeURIComponent(text);status.textContent='Результат готов. Скопируй его и открой личку Дмитрия.'}else status.textContent='В этом браузере нет результата. Открой кнопку из сообщения бота в Telegram или пройди аудит.'}
 document.getElementById('copy').onclick=async()=>{try{await navigator.clipboard.writeText(text);status.textContent='Скопировано. Вставь текст в Telegram.'}catch{document.getElementById('report').focus();document.getElementById('report').select();status.textContent='Скопируй выделенный текст вручную.'}};
-document.querySelectorAll('#dm,#short-dm').forEach(link=>link.addEventListener('click',()=>fetch(window.Telegram?.WebApp?.initData?'/api/telegram-event':'/api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(window.Telegram?.WebApp?.initData?{kind:'dm_clicked',init_data:window.Telegram.WebApp.initData,test:new URLSearchParams(location.search).get('test')==='1'}:{kind:'dm_clicked'}),keepalive:true}).catch(()=>{})));
+function trackChatClick(){return fetch(window.Telegram?.WebApp?.initData?'/api/telegram-event':'/api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(window.Telegram?.WebApp?.initData?{kind:'dm_clicked',init_data:window.Telegram.WebApp.initData,test:new URLSearchParams(location.search).get('test')==='1'}:{kind:'dm_clicked'}),keepalive:true}).catch(()=>{})}
+document.querySelectorAll('#dm,#short-dm').forEach(link=>link.addEventListener('click',event=>{
+  const tracked=trackChatClick(),app=miniApp();if(!app)return;
+  try{
+    // Mini Apps must use the Telegram bridge, not an OS tg:// protocol handler.
+    app.openTelegramLink(trainer);event.preventDefault();
+    // Telegram 7+ keeps the Mini App open: dismiss it so the opened chat is visible.
+    let timer;Promise.race([tracked,new Promise(resolve=>{timer=setTimeout(resolve,700)})]).then(()=>{clearTimeout(timer);try{app.close?.()}catch{}});
+  }catch{
+    // Keep the native HTTPS anchor fallback; never navigate to a long t.me URL.
+    link.href=trainer;status.textContent='Открой чат по короткой ссылке и вставь скопированный текст.';
+  }
+}));
+
 display();(async()=>{const raw=window.Telegram?.WebApp?.initData;if(!raw)return;window.Telegram.WebApp.ready();try{const r=await fetch('/api/report-for-telegram',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({init_data:raw,test:new URLSearchParams(location.search).get("test")==="1"})});if(!r.ok)throw Error();const data=await r.json();text=data.message;display();if(data.is_test)status.textContent="Тестовый отчёт. Эти ответы не относятся к твоим реальным тренировкам."}catch{status.textContent='Не удалось подтвердить доступ. Закрой окно и снова открой кнопку в боте. Можно использовать результат из исходного браузера.'}})();
 </script>{% endblock %}
