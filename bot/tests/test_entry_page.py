@@ -11,7 +11,7 @@ def test_page_does_not_redirect_or_create_bot_user_and_counts_cta_separately(mon
     monkeypatch.setattr(config,'BOT_USERNAME','MetaSystemTrainingBot')
     with TestClient(app,base_url=config.BASE_URL) as c:
         page=c.get('/entry/ig_bio_page');assert page.status_code==200
-        assert '/b/ig_bio_page?via=page' in page.text and 'Доступ выдаёт Telegram-бот' in page.text
+        assert '/b/ig_bio_page?via=page' in page.text and 'Доступ выдаёт бот в Telegram' in page.text
         assert 'http-equiv="refresh"' not in page.text and 'location.replace' not in page.text
         assert c.post('/api/entry-view',json={'tag':'ig_bio_page'},headers={'origin':config.BASE_URL}).status_code==200
         r=c.get('/b/ig_bio_page?via=page',follow_redirects=False)
