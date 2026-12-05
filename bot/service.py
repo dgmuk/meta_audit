@@ -124,10 +124,21 @@ def handle_update(db, payload):
             direct(db,lead,'Сообщение получил. Дмитрий увидит его и сможет ответить здесь. Если удобнее общаться напрямую, можешь написать ему в личку', [['Открыть личку',link(db,lead,'dm')]])
             lead.ack_at = now()
 
+def restore_campaign_jobs(db,lead,reasons):
+    """Resume unsent jobs without bringing future steps ahead of first-start deadlines."""
+    cfg=settings(db);current=now()
+    jobs=db.scalars(select(Job).where(Job.lead_id==lead.id,Job.message_key.in_(['1','2','3','4']),Job.state=='skipped',Job.error.in_(reasons)).with_for_update())
+    for job in jobs:
+        enrollment=db.get(Enrollment,job.enrollment_id) if job.enrollment_id else None
+        if not enrollment:continue
+        original=enrollment.created_at+timedelta(hours=cfg['messages'][job.message_key]['delay_hours'])
+        job.due_at=max(current,original,job.due_at)
+        job.state='pending';job.error=None;job.snapshot=None
+
 def resume(db,lead):
     lead.stopped = False
     if lead.pause_reason == 'stop':
         lead.pause_reason = None
-        db.execute(update(Job).where(Job.lead_id==lead.id,Job.state=='skipped',Job.error=='stop').values(state='pending',due_at=now(),error=None))
+        restore_campaign_jobs(db,lead,['stop'])
     event(db,lead,'reminders_enabled')
     direct(db,lead,'Напоминания включены. Уже отправленные сообщения не повторятся.')
