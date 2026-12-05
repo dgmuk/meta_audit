@@ -36,4 +36,5 @@ def test_start_never_undoes_dm_pause_or_block_cancellation():
         lead=db.scalar(select(Lead));pause(db,lead,'dm_clicked')
         handle_update(db,update('/start',2))
         assert lead.pause_reason=='dm_clicked'
-        assert all(j.state=='skipped' for j in db.scalars(select(Job).where(Job.enrollment_id.is_not(None))))
+        for job in db.scalars(select(Job).where(Job.enrollment_id.is_not(None))):
+            assert job.state==('pending' if job.message_key=='2' else 'skipped')

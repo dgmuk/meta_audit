@@ -25,14 +25,21 @@ def event(db, lead, kind, details=None):
     lead.last_at = now()
     db.add(Event(lead_id=lead.id, kind=kind,details=details))
     if kind == 'audit_completed': lead.audit_completed = True
-    if kind == 'dm_clicked': pause(db, lead, 'dm_clicked')
+    if kind == 'dm_clicked':
+        pause(db, lead, 'dm_clicked')
+        restore_dm_second_message(db, lead)
 
 def pause(db, lead, reason):
-    lead.pause_reason = reason
-    db.execute(update(Job).where(Job.lead_id == lead.id, Job.state == 'pending', Job.message_key.in_(['1','2','3','4'])).values(state='skipped', error=reason))
+    # A click must never override an explicit opt-out, manual pause or reply.
+    if reason != 'dm_clicked' or not lead.pause_reason:
+        lead.pause_reason = reason
+    keys = ['1','3','4'] if lead.pause_reason == reason == 'dm_clicked' else ['1','2','3','4']
+    db.execute(update(Job).where(Job.lead_id == lead.id, Job.state == 'pending', Job.message_key.in_(keys)).values(state='skipped', error=lead.pause_reason))
 
-def allowed(lead):
-    return not (lead.stopped or lead.blocked or lead.pause_reason or lead.status in STOP_STATUSES)
+def allowed(lead, message_key=None):
+    if lead.stopped or lead.blocked or lead.status in STOP_STATUSES:
+        return False
+    return not lead.pause_reason or (lead.pause_reason == 'dm_clicked' and message_key == '2')
 
 def last_sent_step(db,lead):
     return db.scalar(select(Job.message_key).where(Job.lead_id==lead.id,Job.message_key.in_(['1','2','3','4']),Job.state=='sent').order_by(Job.sent_at.desc()).limit(1)) or '0'
@@ -124,21 +131,38 @@ def handle_update(db, payload):
             direct(db,lead,'Сообщение получил. Дмитрий увидит его и сможет ответить здесь. Если удобнее общаться напрямую, можешь написать ему в личку', [['Открыть личку',link(db,lead,'dm')]])
             lead.ack_at = now()
 
-def restore_campaign_jobs(db,lead,reasons):
+def restore_campaign_jobs(db,lead,reasons,message_keys=('1','2','3','4')):
     """Resume unsent jobs without bringing future steps ahead of first-start deadlines."""
     cfg=settings(db);current=now()
-    jobs=db.scalars(select(Job).where(Job.lead_id==lead.id,Job.message_key.in_(['1','2','3','4']),Job.state=='skipped',Job.error.in_(reasons)).with_for_update())
+    jobs=db.scalars(select(Job).where(Job.lead_id==lead.id,Job.message_key.in_(message_keys),Job.state=='skipped',Job.error.in_(reasons)).with_for_update())
+    restored = 0
     for job in jobs:
         enrollment=db.get(Enrollment,job.enrollment_id) if job.enrollment_id else None
         if not enrollment:continue
         original=enrollment.created_at+timedelta(hours=cfg['messages'][job.message_key]['delay_hours'])
         job.due_at=max(current,original,job.due_at)
         job.state='pending';job.error=None;job.snapshot=None
+        restored += 1
+    return restored
+
+def restore_dm_second_message(db,lead):
+    """Restore only a never-sent step 2 cancelled by the old DM-click rule."""
+    if lead.pause_reason != 'dm_clicked' or not allowed(lead,'2'):
+        return 0
+    return restore_campaign_jobs(db,lead,['dm_clicked'],message_keys=('2',))
+
+def resume_remaining_campaign(db,lead,reasons):
+    """An explicit resume after a DM handoff can restore only the table step."""
+    handed_off = lead.pause_reason == 'dm_clicked' or bool(db.scalar(
+        select(Event.id).where(Event.lead_id==lead.id,Event.kind=='dm_clicked').limit(1)))
+    lead.pause_reason = None
+    if handed_off:
+        pause(db,lead,'dm_clicked')
+    return restore_campaign_jobs(db,lead,reasons,message_keys=('2',) if handed_off else ('1','2','3','4'))
 
 def resume(db,lead):
     lead.stopped = False
     if lead.pause_reason == 'stop':
-        lead.pause_reason = None
-        restore_campaign_jobs(db,lead,['stop'])
+        resume_remaining_campaign(db,lead,['stop'])
     event(db,lead,'reminders_enabled')
     direct(db,lead,'Напоминания включены. Уже отправленные сообщения не повторятся.')

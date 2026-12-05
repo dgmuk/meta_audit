@@ -1,5 +1,7 @@
 """One durable worker. Row locks serialize sends with stop/pause operations."""
 import asyncio
+import re
+from html import escape
 from datetime import timedelta
 from pathlib import Path
 from sqlalchemy import select, update, case, or_
@@ -27,9 +29,12 @@ def snapshot(db, job, lead, cfg, include_test=False):
     step = cfg['messages'][job.message_key]
     key = job.message_key
     text = step['text']; target = {'1':'lesson','2':'channel','3':'audit','4':'result'}[key]
-    label = step['button']
+    label = step['button']; formatting = {}
     if key == '2' and cfg['resource_post_enabled']:
-        text = step['alternative']; target='resource'; label='Забрать таблицу в канале'
+        # Only the approved table variant supports **bold**. Escape all other
+        # markup so edited copy remains literal and other messages stay unchanged.
+        text = re.sub(r'\*\*(.+?)\*\*', r'<b>\1</b>', escape(step['alternative']))
+        target='resource'; label='Забрать таблицу'; formatting={'parse_mode':'HTML'}
     buttons = [[label,link(db,lead,target,key)]]
     report_query=select(AuditReport).where(AuditReport.lead_id==lead.id)
     if not include_test:report_query=report_query.where(AuditReport.is_test.is_(False))
@@ -39,7 +44,7 @@ def snapshot(db, job, lead, cfg, include_test=False):
             buttons=[[label,'webapp:'+config.BASE_URL+'/result']]
         elif not report:
             text = step['alternative']; buttons = [['Открыть аудит',link(db,lead,'audit',key)],['Написать Дмитрию',link(db,lead,'dm',key)]]
-    return {'text':text,'buttons':buttons,'image':step['image']}
+    return {'text':text,'buttons':buttons,'image':step['image'],**formatting}
 
 async def deliver(bot, db, lead, snap, chat_id=None):
     if snap.get('callback_id'):
@@ -49,18 +54,19 @@ async def deliver(bot, db, lead, snap, chat_id=None):
     markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t,callback_data=u[9:]) if u.startswith('callback:') else InlineKeyboardButton(text=t,web_app=WebAppInfo(url=u[7:])) if u.startswith('webapp:') else InlineKeyboardButton(text=t,url=u)] for t,u in snap.get('buttons',[])]) if snap.get('buttons') else None
     dest = chat_id or lead.chat_id
     image = snap.get('image')
+    formatting = {'parse_mode':snap['parse_mode']} if snap.get('parse_mode') else {}
     if image:
         cache = db.get(Setting,'photo:'+image)
         file = config.ROOT/'bot/spec/assets'/image
         if cache or file.is_file():
             try:
-                result = await bot.send_photo(dest,photo=cache.value['file_id'] if cache else FSInputFile(file),caption=snap['text'],reply_markup=markup)
+                result = await bot.send_photo(dest,photo=cache.value['file_id'] if cache else FSInputFile(file),caption=snap['text'],reply_markup=markup,**formatting)
                 if not cache: db.add(Setting(id='photo:'+image,value={'file_id':result.photo[-1].file_id}))
                 return result
             except TelegramBadRequest:
                 if cache: db.delete(cache)
                 # Definitive rejection is safe to fall back. Never retry a timeout.
-    return await bot.send_message(dest,snap['text'],reply_markup=markup)
+    return await bot.send_message(dest,snap['text'],reply_markup=markup,**formatting)
 
 async def tick(bot, only_lead_id=None,session_factory=None):
     factory=session_factory or Session
@@ -93,7 +99,7 @@ async def tick(bot, only_lead_id=None,session_factory=None):
         if not can_send(dest,delivery_mode) or (delivery_mode=='live' and not cfg['test_accounts_verified']):
             job.due_at = now()+timedelta(minutes=1); return False
         if campaign:
-            if not allowed(lead): job.state='skipped'; job.error='stopped'; return True
+            if not allowed(lead,job.message_key): job.state='skipped'; job.error=lead.pause_reason or 'stopped'; return True
             if not campaign_enabled(cfg,job.message_key,delivery_mode):
                 job.due_at=now()+timedelta(minutes=1); return False
             if not cfg['messages'][job.message_key]['enabled']:
@@ -123,7 +129,7 @@ async def tick(bot, only_lead_id=None,session_factory=None):
         delivery_mode=mode(db)
         if not can_send(dest,delivery_mode) or (delivery_mode=='live' and not current['test_accounts_verified']) or (campaign and not campaign_enabled(current,job.message_key,delivery_mode)):
             job.state='pending';job.due_at=now()+timedelta(minutes=1);return False
-        if campaign and not allowed(lead): job.state='skipped'; return True
+        if campaign and not allowed(lead,job.message_key): job.state='skipped'; job.error=lead.pause_reason or 'stopped'; return True
         if job.message_key in ('reply','preview') and (lead.stopped or lead.blocked): job.state='skipped'; return True
         try:
             result=await deliver(bot,db,lead,job.snapshot,dest)

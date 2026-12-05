@@ -460,9 +460,8 @@ async def edit_card(lead_id:str,request:Request):
         elif action=='pause': pause(db,lead,'admin'); event(db,lead,'admin_pause')
         elif action=='resume-chain':
             if lead.stopped or lead.blocked or lead.status in config.STOP_STATUSES:raise HTTPException(409,'Сначала проверь согласие на сообщения, блокировку и статус карточки')
-            lead.pause_reason=None
-            from .service import restore_campaign_jobs
-            restore_campaign_jobs(db,lead,['admin','status','blocked','dm_clicked','user_message','stopped'])
+            from .service import resume_remaining_campaign
+            resume_remaining_campaign(db,lead,['admin','status','blocked','dm_clicked','user_message','stopped'])
             event(db,lead,'admin_resume')
         elif action=='note':
             text=str(form.get('text','')).strip()[:4000]
